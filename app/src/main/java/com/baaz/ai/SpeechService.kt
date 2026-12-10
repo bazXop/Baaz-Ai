@@ -27,6 +27,7 @@ class SpeechService : Service() {
     private val history = mutableListOf<ChatMessage>()
     private var awaitingCommand = false
     private var isRunning = false
+    private var handledCurrentUtterance = false
     private var resetJob: Job? = null
 
     private fun logToUi(role: ChatMessage.Role, text: String) {
@@ -56,7 +57,7 @@ class SpeechService : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val nm = getSystemService(NotificationManager::class.java)
             nm.createNotificationChannel(
-                NotificationChannel(channelId, "Baaz listening", NotificationManager.IMPORTANCE_LOW)
+                NotificationChannel(channelId, "Aniya listening", NotificationManager.IMPORTANCE_LOW)
             )
         }
         val notification = NotificationCompat.Builder(this, channelId)
@@ -72,39 +73,52 @@ class SpeechService : Service() {
 
     private fun initRecognizer() {
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-            logToUi(ChatMessage.Role.SYSTEM, "Error: Google Speech Recognition not available on device")
+            logToUi(ChatMessage.Role.SYSTEM, "Error: Google Speech Recognition not available")
             return
         }
         recognizer?.destroy()
         recognizer = SpeechRecognizer.createSpeechRecognizer(this).apply {
             setRecognitionListener(object : RecognitionListener {
-                override fun onReadyForSpeech(params: Bundle?) {}
+                override fun onReadyForSpeech(params: Bundle?) {
+                    handledCurrentUtterance = false
+                }
                 override fun onBeginningOfSpeech() {}
                 override fun onRmsChanged(rmsdB: Float) {}
                 override fun onBufferReceived(buffer: ByteArray?) {}
                 override fun onEndOfSpeech() {}
-                override fun onPartialResults(partialResults: Bundle?) {}
                 override fun onEvent(eventType: Int, params: Bundle?) {}
 
-                override fun onError(error: Int) {
-                    if (error != SpeechRecognizer.ERROR_NO_MATCH && error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
-                        logToUi(ChatMessage.Role.SYSTEM, "Mic status code: $error (retrying)")
-                        if (error == SpeechRecognizer.ERROR_CLIENT || error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) {
-                            scope.launch {
-                                delay(800L)
-                                initRecognizer()
-                                if (isRunning) startListening()
-                            }
-                            return
-                        }
+                override fun onPartialResults(partialResults: Bundle?) {
+                    if (handledCurrentUtterance || awaitingCommand) return
+                    val partial = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        ?.firstOrNull().orEmpty()
+                    if (partial.isNotBlank() && WakeWordDetector.containsWakeWord(partial)) {
+                        handledCurrentUtterance = true
+                        recognizer?.cancel()
+                        logToUi(ChatMessage.Role.SYSTEM, "Heard: $partial")
+                        handleHeard(partial)
                     }
-                    restartListening(400L)
+                }
+
+                override fun onError(error: Int) {
+                    if (handledCurrentUtterance) return
+                    if (error == SpeechRecognizer.ERROR_CLIENT || error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) {
+                        scope.launch {
+                            delay(700L)
+                            initRecognizer()
+                            if (isRunning) startListening()
+                        }
+                        return
+                    }
+                    restartListening(350L)
                 }
 
                 override fun onResults(results: Bundle?) {
-                    val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
-                    val text = matches.firstOrNull().orEmpty()
+                    if (handledCurrentUtterance) return
+                    val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        ?.firstOrNull().orEmpty()
                     if (text.isNotBlank()) {
+                        handledCurrentUtterance = true
                         logToUi(ChatMessage.Role.SYSTEM, "Heard: $text")
                         handleHeard(text)
                     } else {
@@ -131,6 +145,7 @@ class SpeechService : Service() {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN")
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "hi-IN")
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
             }
             recognizer?.startListening(intent)
@@ -157,7 +172,7 @@ class SpeechService : Service() {
                     delay(12000L)
                     awaitingCommand = false
                 }
-                restartListening(1800L)
+                restartListening(1700L)
             }
             return
         }

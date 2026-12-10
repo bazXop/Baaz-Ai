@@ -26,6 +26,7 @@ class SpeechService : Service() {
     private lateinit var executor: ActionExecutor
     private val history = mutableListOf<ChatMessage>()
     private var isRunning = false
+    private var orbManager: JarvisOrbManager? = null
     private var handledCurrentUtterance = false
 
     private fun logToUi(role: ChatMessage.Role, text: String) {
@@ -37,13 +38,28 @@ class SpeechService : Service() {
         tts = TtsManager(this)
         executor = ActionExecutor(this)
         gemini = GeminiClient(this, executor)
+        orbManager = JarvisOrbManager(this) {
+            if (isRunning) {
+                isRunning = false
+                recognizer?.stopListening()
+                orbManager?.setListeningState(active = false)
+                logToUi(ChatMessage.Role.SYSTEM, "Orb paused. Tap orb to resume.")
+            } else {
+                isRunning = true
+                orbManager?.setListeningState(active = true)
+                logToUi(ChatMessage.Role.SYSTEM, "Orb active. Bolun...")
+                startListening()
+            }
+        }
         initRecognizer()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         startForegroundCompat()
+        orbManager?.show()
         if (!isRunning) {
             isRunning = true
+            orbManager?.setListeningState(active = true)
             logToUi(ChatMessage.Role.SYSTEM, "Mic active. Bolun...")
             startListening()
         }
@@ -190,7 +206,10 @@ class SpeechService : Service() {
             }
             history.add(ChatMessage(ChatMessage.Role.BAAZ, reply))
             logToUi(ChatMessage.Role.BAAZ, reply)
+            orbManager?.setListeningState(active = true, speaking = true)
             tts.speak(reply, detectLanguage(reply))
+            delay(1200L)
+            orbManager?.setListeningState(active = isRunning, speaking = false)
             restartListening(2200L)
         }
     }
@@ -203,6 +222,7 @@ class SpeechService : Service() {
 
     override fun onDestroy() {
         isRunning = false
+        orbManager?.hide()
         recognizer?.destroy()
         tts.shutdown()
         scope.cancel()

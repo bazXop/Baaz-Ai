@@ -25,10 +25,8 @@ class SpeechService : Service() {
     private lateinit var gemini: GeminiClient
     private lateinit var executor: ActionExecutor
     private val history = mutableListOf<ChatMessage>()
-    private var awaitingCommand = false
     private var isRunning = false
     private var handledCurrentUtterance = false
-    private var resetJob: Job? = null
 
     private fun logToUi(role: ChatMessage.Role, text: String) {
         events.tryEmit(ChatMessage(role, text))
@@ -46,7 +44,7 @@ class SpeechService : Service() {
         startForegroundCompat()
         if (!isRunning) {
             isRunning = true
-            logToUi(ChatMessage.Role.SYSTEM, "Mic active. Say 'Aniya'...")
+            logToUi(ChatMessage.Role.SYSTEM, "Mic active. Bolun...")
             startListening()
         }
         return START_STICKY
@@ -62,7 +60,7 @@ class SpeechService : Service() {
         }
         val notification = NotificationCompat.Builder(this, channelId)
             .setContentTitle("Aniya AI is listening")
-            .setContentText("Say Aniya to wake me up")
+            .setContentText("Bolun Aamir Bhai...")
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setOngoing(true)
             .build()
@@ -88,17 +86,7 @@ class SpeechService : Service() {
                 override fun onEndOfSpeech() {}
                 override fun onEvent(eventType: Int, params: Bundle?) {}
 
-                override fun onPartialResults(partialResults: Bundle?) {
-                    if (handledCurrentUtterance || awaitingCommand) return
-                    val partial = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                        ?.firstOrNull().orEmpty()
-                    if (partial.isNotBlank() && WakeWordDetector.containsWakeWord(partial)) {
-                        handledCurrentUtterance = true
-                        recognizer?.cancel()
-                        logToUi(ChatMessage.Role.SYSTEM, "Heard: $partial")
-                        handleHeard(partial)
-                    }
-                }
+                override fun onPartialResults(partialResults: Bundle?) {}
 
                 override fun onError(error: Int) {
                     if (handledCurrentUtterance) return
@@ -116,8 +104,8 @@ class SpeechService : Service() {
                 override fun onResults(results: Bundle?) {
                     if (handledCurrentUtterance) return
                     val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                        ?.firstOrNull().orEmpty()
-                    if (text.isNotBlank()) {
+                        ?.firstOrNull().orEmpty().trim()
+                    if (text.length > 1) {
                         handledCurrentUtterance = true
                         logToUi(ChatMessage.Role.SYSTEM, "Heard: $text")
                         handleHeard(text)
@@ -156,34 +144,21 @@ class SpeechService : Service() {
     }
 
     private fun handleHeard(raw: String) {
-        if (WakeWordDetector.containsWakeWord(raw)) {
-            val afterWake = raw.replace(Regex("(?i)\\b(aniya|ania|aaniya|anyaa|aniyah|anaya|haniya|niya|अनया|आनिया|अनिया|अन्य|हानियां|हानिया|निया|आलिया|আনিয়া|আনিয়া|আনায়া|অন্য|হানিয়া|নিয়া)\\b"), "").trim()
-            if (afterWake.length > 2) {
-                awaitingCommand = false
-                resetJob?.cancel()
-                processCommand(afterWake)
-            } else {
-                awaitingCommand = true
-                val wakeReply = "Haa boliye Aamir Bhai"
-                logToUi(ChatMessage.Role.BAAZ, wakeReply)
-                tts.speak(wakeReply, "hi")
-                resetJob?.cancel()
-                resetJob = scope.launch {
-                    delay(12000L)
-                    awaitingCommand = false
-                }
-                restartListening(1700L)
-            }
+        val cleaned = raw.replace(
+            Regex("(?i)(aniya|ania|aaniya|anyaa|aniyah|anaya|haniya|niya|aliya|taniya|hadiya|saniya|baniya|अनया|आनिया|अनिया|अन्य|हानियां|हानिया|निया|नियां|आलिया|আনিয়া|আনিয়া|আনায়া|অন্য|হানিয়া|নিয়া|তানিয়া|হাদিয়া|সানিয়া|বানিয়া)"),
+            ""
+        ).trim()
+
+        if (WakeWordDetector.containsWakeWord(raw) && cleaned.length <= 2) {
+            val wakeReply = "হ্যাঁ বলুন আমির ভাই"
+            logToUi(ChatMessage.Role.BAAZ, wakeReply)
+            tts.speak(wakeReply, "bn")
+            restartListening(1800L)
             return
         }
 
-        if (awaitingCommand) {
-            awaitingCommand = false
-            resetJob?.cancel()
-            processCommand(raw)
-        } else {
-            restartListening(300L)
-        }
+        val finalCommand = if (cleaned.length > 2) cleaned else raw
+        processCommand(finalCommand)
     }
 
     private fun processCommand(command: String) {
@@ -209,7 +184,6 @@ class SpeechService : Service() {
 
     override fun onDestroy() {
         isRunning = false
-        resetJob?.cancel()
         recognizer?.destroy()
         tts.shutdown()
         scope.cancel()

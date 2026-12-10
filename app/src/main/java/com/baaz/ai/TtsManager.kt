@@ -20,7 +20,6 @@ import java.util.concurrent.TimeUnit
 
 class TtsManager(private val context: Context) {
     companion object {
-        // Agar ElevenLabs key (sk_...) ho toh yahan paste karo:
         const val ELEVENLABS_API_KEY = ""
         const val BUNTY_VOICE_ID = "pNInz6obpgDQGcFmaJgB"
     }
@@ -46,7 +45,6 @@ class TtsManager(private val context: Context) {
     }
 
     fun speak(text: String, lang: String) {
-        // URLs aur faltu symbols hatao taaki kabhi http://... na bole
         val clean = text
             .replace(Regex("https?://\\S+"), "")
             .replace(Regex("www\\.\\S+"), "")
@@ -56,15 +54,9 @@ class TtsManager(private val context: Context) {
         if (clean.isBlank()) return
 
         scope.launch {
-            val playedEleven = speakElevenLabs(clean)
-            if (playedEleven) return@launch
-
-            val playedEdge = speakEdgeNeural(clean, lang)
-            if (playedEdge) return@launch
-
-            val playedNeuralMp3 = speakGoogleNeuralMp3(clean, lang)
-            if (playedNeuralMp3) return@launch
-
+            if (speakElevenLabs(clean)) return@launch
+            if (speakEdgeNeural(clean, lang)) return@launch
+            if (speakGoogleNeuralMp3(clean, lang)) return@launch
             withContext(Dispatchers.Main) {
                 speakFallback(clean, lang)
             }
@@ -153,13 +145,13 @@ class TtsManager(private val context: Context) {
 
                 val ws = client.newWebSocket(request, object : WebSocketListener() {
                     override fun onOpen(webSocket: WebSocket, response: Response) {
-                        val configMsg = "X-Timestamp:$timestamp\r\nContent-Type:application/json; charset=utf-8\r\nPath:speech.config\r\n\r\n{\"context\":{\"synthesis\":{\"audio\":{\"metadataoptions\":{\"sentenceBoundaryEnabled\":false,\"wordBoundaryEnabled\":false},\"outputFormat\":\"audio-24khz-48kbitrate-mono-mp3\"}}}}"
-
+                        val jsonPayload = """{"context":{"synthesis":{"audio":{"metadataoptions":{"sentenceBoundaryEnabled":false,"wordBoundaryEnabled":false},"outputFormat":"audio-24khz-48kbitrate-mono-mp3"}}}}"""
+                        val configMsg = "X-Timestamp:$timestamp\r\nContent-Type:application/json; charset=utf-8\r\nPath:speech.config\r\n\r\n$jsonPayload"
                         webSocket.send(configMsg)
 
                         val escaped = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
                         val ssml = "<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='$xmlLang'>" +
-                            "<voice name='$voice'><prosody pitch='+3Hz' rate='+2\%'>$escaped</prosody></voice></speak>"
+                            "<voice name='$voice'><prosody pitch='+3Hz' rate='+2%'>$escaped</prosody></voice></speak>"
                         val ssmlMsg = "X-RequestId:$reqId\r\nContent-Type:application/ssml+xml\r\nX-Timestamp:$timestamp\r\nPath:ssml\r\n\r\n$ssml"
                         webSocket.send(ssmlMsg)
                     }

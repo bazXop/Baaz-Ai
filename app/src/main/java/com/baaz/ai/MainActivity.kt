@@ -1,4 +1,8 @@
 package com.baaz.ai
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import android.Manifest
 import android.content.Intent
 import android.os.Build
@@ -37,7 +41,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         permLauncher.launch(requiredPerms)
-        setContent { BaazTheme { BaazScreen() } }
+        setContent { BaazTheme { Box(Modifier.fillMaxSize()) { Image(painter = painterResource(R.drawable.user_photo), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()); Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f))); BaazScreen() } } }
     }
     private fun startService() {
         ContextCompat.startForegroundService(this, Intent(this, SpeechService::class.java))
@@ -58,7 +62,7 @@ class MainActivity : ComponentActivity() {
         }
         Scaffold(
             topBar = { TopAppBar(title = { Text("Baaz AI", fontWeight = FontWeight.Bold) }) },
-            containerColor = MaterialTheme.colorScheme.background
+            containerColor = Color.Transparent
         ) { pad ->
             Column(
                 modifier = Modifier.padding(pad).fillMaxSize().padding(16.dp),

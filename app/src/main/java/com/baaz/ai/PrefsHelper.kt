@@ -7,7 +7,7 @@ object PrefsHelper {
     private fun prefs(ctx: Context): SharedPreferences =
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     fun getApiKey(ctx: Context): String =
-        prefs(ctx).getString(KEY_API, "") ?: ""
+        (prefs(ctx).getString(KEY_API, "") ?: "").ifBlank { BuildConfig.GEMINI_API_KEY }
     fun saveApiKey(ctx: Context, key: String) {
         prefs(ctx).edit().putString(KEY_API, key.trim()).apply()
     }

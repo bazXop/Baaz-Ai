@@ -3,6 +3,8 @@ package com.baaz.ai
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.MediaPlayer
+import android.media.PlaybackParams
+import android.os.Build
 import android.speech.tts.TextToSpeech
 import com.google.gson.JsonObject
 import kotlinx.coroutines.*
@@ -34,8 +36,8 @@ class TtsManager(private val context: Context) {
         fallbackTts = TextToSpeech(context) { status ->
             if (status == TextToSpeech.SUCCESS) {
                 ready = true
-                fallbackTts?.setPitch(1.08f)
-                fallbackTts?.setSpeechRate(1.18f)
+                fallbackTts?.setPitch(1.06f)
+                fallbackTts?.setSpeechRate(1.30f)
             }
         }
     }
@@ -72,7 +74,7 @@ class TtsManager(private val context: Context) {
                     addProperty("similarity_boost", 0.85)
                     addProperty("style", 0.45)
                     addProperty("use_speaker_boost", true)
-                    addProperty("speed", 1.10)
+                    addProperty("speed", 1.15)
                 })
             }
             val req = Request.Builder()
@@ -85,7 +87,7 @@ class TtsManager(private val context: Context) {
             client.newCall(req).execute().use { resp ->
                 val bytes = resp.body?.bytes()
                 if (resp.isSuccessful && bytes != null && bytes.size > 1000) {
-                    playMp3(bytes)
+                    playMp3(bytes, speed = 1.08f)
                     true
                 } else false
             }
@@ -150,7 +152,7 @@ class TtsManager(private val context: Context) {
 
                         val escaped = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
                         val ssml = "<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='$xmlLang'>" +
-                            "<voice name='$voice'><prosody pitch='+4Hz' rate='+16%'>$escaped</prosody></voice></speak>"
+                            "<voice name='$voice'><prosody pitch='+3Hz' rate='+22%'>$escaped</prosody></voice></speak>"
                         val ssmlMsg = "X-RequestId:$reqId\r\nContent-Type:application/ssml+xml\r\nX-Timestamp:$timestamp\r\nPath:ssml\r\n\r\n$ssml"
                         webSocket.send(ssmlMsg)
                     }
@@ -171,7 +173,7 @@ class TtsManager(private val context: Context) {
                             webSocket.close(1000, "done")
                             val mp3Bytes = audioBuffer.toByteArray()
                             if (mp3Bytes.isNotEmpty()) {
-                                playMp3(mp3Bytes)
+                                playMp3(mp3Bytes, speed = 1.15f)
                                 completeOnce(true)
                             } else {
                                 completeOnce(false)
@@ -192,7 +194,7 @@ class TtsManager(private val context: Context) {
         return try {
             val tl = if (lang == "hi") "hi" else "bn"
             val q = URLEncoder.encode(text.take(180), "UTF-8")
-            val url = "https://translate.googleapis.com/translate_tts?ie=UTF-8&tl=$tl&client=gtx&ttsspeed=1.15&q=$q"
+            val url = "https://translate.googleapis.com/translate_tts?ie=UTF-8&tl=$tl&client=gtx&q=$q"
             val req = Request.Builder()
                 .url(url)
                 .addHeader("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36")
@@ -200,7 +202,7 @@ class TtsManager(private val context: Context) {
             client.newCall(req).execute().use { resp ->
                 val bytes = resp.body?.bytes()
                 if (resp.isSuccessful && bytes != null && bytes.size > 400) {
-                    playMp3(bytes)
+                    playMp3(bytes, speed = 1.24f)
                     true
                 } else false
             }
@@ -209,7 +211,7 @@ class TtsManager(private val context: Context) {
         }
     }
 
-    private fun playMp3(bytes: ByteArray) {
+    private fun playMp3(bytes: ByteArray, speed: Float = 1.18f) {
         try {
             val tempFile = File(context.cacheDir, "aniya_voice_${System.currentTimeMillis()}.mp3")
             tempFile.writeBytes(bytes)
@@ -224,6 +226,9 @@ class TtsManager(private val context: Context) {
                 setDataSource(tempFile.absolutePath)
                 setOnCompletionListener { tempFile.delete() }
                 prepare()
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    playbackParams = PlaybackParams().setSpeed(speed).setPitch(1.04f)
+                }
                 start()
             }
         } catch (_: Exception) {
@@ -238,8 +243,14 @@ class TtsManager(private val context: Context) {
             else -> Locale("en", "IN")
         }
         fallbackTts?.language = locale
-        fallbackTts?.setSpeechRate(1.18f)
-        fallbackTts?.setPitch(1.08f)
+        val bestVoice = fallbackTts?.voices
+            ?.filter { it.locale.language == locale.language && !it.isNetworkConnectionRequired }
+            ?.maxByOrNull { it.quality }
+        if (bestVoice != null) {
+            fallbackTts?.voice = bestVoice
+        }
+        fallbackTts?.setSpeechRate(1.30f)
+        fallbackTts?.setPitch(1.06f)
         fallbackTts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "aniya_tts")
     }
 

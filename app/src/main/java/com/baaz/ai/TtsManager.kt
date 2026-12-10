@@ -19,10 +19,6 @@ import java.util.*
 import java.util.concurrent.TimeUnit
 
 class TtsManager(private val context: Context) {
-    companion object {
-        const val ELEVENLABS_API_KEY = ""
-        const val BUNTY_VOICE_ID = "pNInz6obpgDQGcFmaJgB"
-    }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var fallbackTts: TextToSpeech? = null
@@ -38,8 +34,8 @@ class TtsManager(private val context: Context) {
         fallbackTts = TextToSpeech(context) { status ->
             if (status == TextToSpeech.SUCCESS) {
                 ready = true
-                fallbackTts?.setPitch(1.1f)
-                fallbackTts?.setSpeechRate(0.95f)
+                fallbackTts?.setPitch(1.08f)
+                fallbackTts?.setSpeechRate(1.18f)
             }
         }
     }
@@ -64,20 +60,23 @@ class TtsManager(private val context: Context) {
     }
 
     private fun speakElevenLabs(text: String): Boolean {
-        val key = ELEVENLABS_API_KEY.trim()
+        val key = PrefsHelper.getElevenKey(context).trim()
         if (!key.startsWith("sk_")) return false
+        val voiceId = PrefsHelper.getVoiceId(context).trim()
         return try {
             val json = JsonObject().apply {
                 addProperty("text", text)
                 addProperty("model_id", "eleven_flash_v2_5")
                 add("voice_settings", JsonObject().apply {
-                    addProperty("stability", 0.45)
-                    addProperty("similarity_boost", 0.80)
-                    addProperty("style", 0.35)
+                    addProperty("stability", 0.35)
+                    addProperty("similarity_boost", 0.85)
+                    addProperty("style", 0.45)
+                    addProperty("use_speaker_boost", true)
+                    addProperty("speed", 1.10)
                 })
             }
             val req = Request.Builder()
-                .url("https://api.elevenlabs.io/v1/text-to-speech/$BUNTY_VOICE_ID?output_format=mp3_44100_128")
+                .url("https://api.elevenlabs.io/v1/text-to-speech/$voiceId?output_format=mp3_44100_128")
                 .addHeader("xi-api-key", key)
                 .addHeader("Content-Type", "application/json")
                 .post(json.toString().toRequestBody("application/json".toMediaType()))
@@ -121,7 +120,7 @@ class TtsManager(private val context: Context) {
                 val url = "wss://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1" +
                     "?TrustedClientToken=6A5AA1D4EAFF4E9FB37E23D68491D6F4" +
                     "&Sec-MS-GEC=$secMsGec" +
-                    "&Sec-MS-GEC-Version=1-130.0.2849.68" +
+                    "&Sec-MS-GEC-Version=1-131.0.2903.51" +
                     "&ConnectionId=$reqId"
 
                 val request = Request.Builder()
@@ -129,7 +128,7 @@ class TtsManager(private val context: Context) {
                     .addHeader("Origin", "chrome-extension://jdiccldimpdaibmpdkjnbmckianbfold")
                     .addHeader(
                         "User-Agent",
-                        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36 Edg/130.0.0.0"
+                        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0"
                     )
                     .build()
 
@@ -145,13 +144,13 @@ class TtsManager(private val context: Context) {
 
                 val ws = client.newWebSocket(request, object : WebSocketListener() {
                     override fun onOpen(webSocket: WebSocket, response: Response) {
-                        val jsonPayload = """{"context":{"synthesis":{"audio":{"metadataoptions":{"sentenceBoundaryEnabled":false,"wordBoundaryEnabled":false},"outputFormat":"audio-24khz-48kbitrate-mono-mp3"}}}}"""
+                        val jsonPayload = """{"context":{"synthesis":{"audio":{"metadataoptions":{"sentenceBoundaryEnabled":false,"wordBoundaryEnabled":false},"outputFormat":"audio-24khz-96kbitrate-mono-mp3"}}}}"""
                         val configMsg = "X-Timestamp:$timestamp\r\nContent-Type:application/json; charset=utf-8\r\nPath:speech.config\r\n\r\n$jsonPayload"
                         webSocket.send(configMsg)
 
                         val escaped = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
                         val ssml = "<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='$xmlLang'>" +
-                            "<voice name='$voice'><prosody pitch='+3Hz' rate='+2%'>$escaped</prosody></voice></speak>"
+                            "<voice name='$voice'><prosody pitch='+4Hz' rate='+16%'>$escaped</prosody></voice></speak>"
                         val ssmlMsg = "X-RequestId:$reqId\r\nContent-Type:application/ssml+xml\r\nX-Timestamp:$timestamp\r\nPath:ssml\r\n\r\n$ssml"
                         webSocket.send(ssmlMsg)
                     }
@@ -193,10 +192,10 @@ class TtsManager(private val context: Context) {
         return try {
             val tl = if (lang == "hi") "hi" else "bn"
             val q = URLEncoder.encode(text.take(180), "UTF-8")
-            val url = "https://translate.googleapis.com/translate_tts?ie=UTF-8&tl=$tl&client=gtx&q=$q"
+            val url = "https://translate.googleapis.com/translate_tts?ie=UTF-8&tl=$tl&client=gtx&ttsspeed=1.15&q=$q"
             val req = Request.Builder()
                 .url(url)
-                .addHeader("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/130.0 Mobile Safari/537.36")
+                .addHeader("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36")
                 .build()
             client.newCall(req).execute().use { resp ->
                 val bytes = resp.body?.bytes()
@@ -239,6 +238,8 @@ class TtsManager(private val context: Context) {
             else -> Locale("en", "IN")
         }
         fallbackTts?.language = locale
+        fallbackTts?.setSpeechRate(1.18f)
+        fallbackTts?.setPitch(1.08f)
         fallbackTts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "aniya_tts")
     }
 
@@ -255,8 +256,7 @@ class TtsManager(private val context: Context) {
 
     fun shutdown() {
         scope.cancel()
-        mediaPlayer?.release()
-        fallbackTts?.stop()
+        stop()
         fallbackTts?.shutdown()
     }
 }

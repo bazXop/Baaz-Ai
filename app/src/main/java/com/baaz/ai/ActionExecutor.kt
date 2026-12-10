@@ -114,7 +114,16 @@ class ActionExecutor(private val context: Context) {
         } ?: return "$appName অ্যাপটি খুঁজে পাইনি"
 
         val res = runRootShell("am force-stop ${match.packageName}")
-        return if (res.startsWith("Root error")) res else "${pm.getApplicationLabel(match)} বন্ধ করে দিয়েছি"
+        return if (res.startsWith("Root error")) {
+            val home = Intent(Intent.ACTION_MAIN).apply {
+                addCategory(Intent.CATEGORY_HOME)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(home)
+            "${pm.getApplicationLabel(match)} বন্ধ করে হোম স্ক্রিনে ফিরে এসেছি"
+        } else {
+            "${pm.getApplicationLabel(match)} বন্ধ করে দিয়েছি"
+        }
     }
 
     fun runRootShell(cmd: String): String {

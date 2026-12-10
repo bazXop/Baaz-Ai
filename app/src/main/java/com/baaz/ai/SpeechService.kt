@@ -12,8 +12,13 @@ import android.speech.SpeechRecognizer
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableSharedFlow
 
 class SpeechService : Service() {
+    companion object {
+        val events = MutableSharedFlow<ChatMessage>(extraBufferCapacity = 32)
+    }
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var recognizer: SpeechRecognizer? = null
     private lateinit var tts: TtsManager
@@ -24,17 +29,23 @@ class SpeechService : Service() {
     private var isRunning = false
     private var resetJob: Job? = null
 
+    private fun logToUi(role: ChatMessage.Role, text: String) {
+        events.tryEmit(ChatMessage(role, text))
+    }
+
     override fun onCreate() {
         super.onCreate()
         tts = TtsManager(this)
         executor = ActionExecutor(this)
         gemini = GeminiClient(this, executor)
+        initRecognizer()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         startForegroundCompat()
         if (!isRunning) {
             isRunning = true
+            logToUi(ChatMessage.Role.SYSTEM, "Mic active. Say 'Baaz'...")
             startListening()
         }
         return START_STICKY
@@ -59,6 +70,51 @@ class SpeechService : Service() {
         ServiceCompat.startForeground(this, 1001, notification, type)
     }
 
+    private fun initRecognizer() {
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            logToUi(ChatMessage.Role.SYSTEM, "Error: Google Speech Recognition not available on device")
+            return
+        }
+        recognizer?.destroy()
+        recognizer = SpeechRecognizer.createSpeechRecognizer(this).apply {
+            setRecognitionListener(object : RecognitionListener {
+                override fun onReadyForSpeech(params: Bundle?) {}
+                override fun onBeginningOfSpeech() {}
+                override fun onRmsChanged(rmsdB: Float) {}
+                override fun onBufferReceived(buffer: ByteArray?) {}
+                override fun onEndOfSpeech() {}
+                override fun onPartialResults(partialResults: Bundle?) {}
+                override fun onEvent(eventType: Int, params: Bundle?) {}
+
+                override fun onError(error: Int) {
+                    if (error != SpeechRecognizer.ERROR_NO_MATCH && error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
+                        logToUi(ChatMessage.Role.SYSTEM, "Mic status code: $error (retrying)")
+                        if (error == SpeechRecognizer.ERROR_CLIENT || error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) {
+                            scope.launch {
+                                delay(800L)
+                                initRecognizer()
+                                if (isRunning) startListening()
+                            }
+                            return
+                        }
+                    }
+                    restartListening(400L)
+                }
+
+                override fun onResults(results: Bundle?) {
+                    val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
+                    val text = matches.firstOrNull().orEmpty()
+                    if (text.isNotBlank()) {
+                        logToUi(ChatMessage.Role.SYSTEM, "Heard: $text")
+                        handleHeard(text)
+                    } else {
+                        restartListening(300L)
+                    }
+                }
+            })
+        }
+    }
+
     private fun restartListening(delayMs: Long = 350L) {
         if (!isRunning) return
         scope.launch {
@@ -70,60 +126,38 @@ class SpeechService : Service() {
     private fun startListening() {
         if (!isRunning) return
         try {
-            recognizer?.destroy()
-            recognizer = SpeechRecognizer.createSpeechRecognizer(this).apply {
-                setRecognitionListener(object : RecognitionListener {
-                    override fun onReadyForSpeech(params: Bundle?) {}
-                    override fun onBeginningOfSpeech() {}
-                    override fun onRmsChanged(rmsdB: Float) {}
-                    override fun onBufferReceived(buffer: ByteArray?) {}
-                    override fun onEndOfSpeech() {}
-                    override fun onPartialResults(partialResults: Bundle?) {}
-                    override fun onEvent(eventType: Int, params: Bundle?) {}
-
-                    override fun onError(error: Int) {
-                        restartListening(500L)
-                    }
-
-                    override fun onResults(results: Bundle?) {
-                        val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                            ?.firstOrNull().orEmpty()
-                        if (text.isNotBlank()) {
-                            handleHeard(text)
-                        } else {
-                            restartListening(300L)
-                        }
-                    }
-                })
-                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN")
-                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "hi-IN")
-                    putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
-                }
-                startListening(intent)
+            if (recognizer == null) initRecognizer()
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN")
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "hi-IN")
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
             }
+            recognizer?.startListening(intent)
         } catch (e: Exception) {
+            logToUi(ChatMessage.Role.SYSTEM, "Start error: ${e.message}")
             restartListening(1000L)
         }
     }
 
     private fun handleHeard(raw: String) {
         if (WakeWordDetector.containsWakeWord(raw)) {
-            val afterWake = raw.replace(Regex("(?i)\\b(baaz|baz|baaj|bazz|baas|baajh)\\b"), "").trim()
+            val afterWake = raw.replace(Regex("(?i)\\b(baaz|baz|baaj|bazz|baas|baajh|बाज़|बाज|বাজ|বায)\\b"), "").trim()
             if (afterWake.length > 2) {
                 awaitingCommand = false
                 resetJob?.cancel()
                 processCommand(afterWake)
             } else {
                 awaitingCommand = true
-                tts.speak("Haa boliye Aamir Bhai", "hi")
+                val wakeReply = "Haa boliye Aamir Bhai"
+                logToUi(ChatMessage.Role.BAAZ, wakeReply)
+                tts.speak(wakeReply, "hi")
                 resetJob?.cancel()
                 resetJob = scope.launch {
                     delay(12000L)
                     awaitingCommand = false
                 }
-                restartListening(1600L)
+                restartListening(1800L)
             }
             return
         }
@@ -139,11 +173,13 @@ class SpeechService : Service() {
 
     private fun processCommand(command: String) {
         scope.launch {
+            logToUi(ChatMessage.Role.USER, command)
             history.add(ChatMessage(ChatMessage.Role.USER, command))
             val reply = withContext(Dispatchers.IO) {
                 gemini.ask(command, history)
             }
             history.add(ChatMessage(ChatMessage.Role.BAAZ, reply))
+            logToUi(ChatMessage.Role.BAAZ, reply)
             tts.speak(reply, detectLanguage(reply))
             restartListening(2500L)
         }

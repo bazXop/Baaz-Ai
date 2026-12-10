@@ -56,7 +56,7 @@ class MainActivity : ComponentActivity() {
         var messages by remember { mutableStateOf(listOf<ChatMessage>()) }
         LaunchedEffect(Unit) {
             kotlinx.coroutines.delay(500)
-            if (messages.isEmpty()) messages = listOf(
+            SpeechService.events.collect { msg -> messages = (messages + msg).takeLast(20) }; if (false) listOf(
                 ChatMessage(ChatMessage.Role.SYSTEM, "Say Baaz to wake me up.")
             )
         }

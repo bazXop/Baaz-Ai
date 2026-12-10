@@ -80,7 +80,7 @@ class GeminiClient(
         }
 
         val body = JsonObject().apply {
-            addProperty("model", "llama-3.3-70b-versatile")
+            addProperty("model", "openai/gpt-oss-120b")
             add("messages", messages)
             add("tools", groqTools)
             addProperty("tool_choice", "auto")

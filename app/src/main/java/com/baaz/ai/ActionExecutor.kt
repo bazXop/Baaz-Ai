@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.BatteryManager
 import android.provider.MediaStore
 import java.io.BufferedReader
+import java.io.File
 import java.io.InputStreamReader
 
 class ActionExecutor(private val context: Context) {
@@ -17,14 +18,13 @@ class ActionExecutor(private val context: Context) {
         val query = appName.trim().lowercase()
         val pm = context.packageManager
 
-        // Direct system intents for Camera & Gallery
         if (query.contains("camera") || query.contains("ক্যামেরা")) {
             val camIntent = Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             return try {
                 context.startActivity(camIntent)
-                "Camera opened"
+                "ক্যামেরা ওপেন করেছি"
             } catch (e: Exception) {
                 "Camera error: ${e.message}"
             }
@@ -59,41 +59,79 @@ class ActionExecutor(private val context: Context) {
                 }
                 if (launch != null) {
                     context.startActivity(launch)
-                    return "Opened ${pm.getApplicationLabel(match)}"
+                    return "${pm.getApplicationLabel(match)} ওপেন করেছি"
                 }
             }
         }
 
-        // Root monkey fallback
         val pkgMatch = apps.firstOrNull { app ->
             val label = pm.getApplicationLabel(app).toString().lowercase()
             aliases.any { label.contains(it) || app.packageName.lowercase().contains(it) }
         }
         if (pkgMatch != null) {
-            runRootShell("monkey -p ${pkgMatch.packageName} -c android.intent.category.LAUNCHER 1")
-            return "Launched ${pkgMatch.packageName}"
+            return runRootShell("monkey -p ${pkgMatch.packageName} -c android.intent.category.LAUNCHER 1")
         }
 
-        return "App not found: $appName"
+        return "$appName অ্যাপটি খুঁজে পাইনি"
+    }
+
+    fun searchYouTube(query: String): String {
+        return try {
+            val ytIntent = Intent(Intent.ACTION_SEARCH).apply {
+                setPackage("com.google.android.youtube")
+                putExtra("query", query)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(ytIntent)
+            "ইউটিউবে $query সার্চ করছি"
+        } catch (_: Exception) {
+            val webIntent = Intent(
+                Intent.ACTION_VIEW,
+                Uri.parse("https://www.youtube.com/results?search_query=${Uri.encode(query)}")
+            ).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(webIntent)
+            "ইউটিউবে $query সার্চ করছি"
+        }
     }
 
     fun forceStop(appName: String): String {
+        val query = appName.trim().lowercase()
         val pm = context.packageManager
-        val match = pm.getInstalledApplications(0).firstOrNull {
-            pm.getApplicationLabel(it).toString().contains(appName, ignoreCase = true)
-        } ?: return "App not found"
-        return runRootShell("am force-stop ${match.packageName}")
+        val aliases = when {
+            query.contains("youtube") || query.contains("ইউটিউব") -> listOf("youtube")
+            query.contains("gallery") || query.contains("গ্যালারি") -> listOf("photos", "gallery", "album")
+            query.contains("whatsapp") -> listOf("whatsapp")
+            query.contains("bgmi") || query.contains("pubg") -> listOf("pubg.imobile", "battlegrounds")
+            else -> listOf(query)
+        }
+        val apps = pm.getInstalledApplications(0)
+        val match = apps.firstOrNull { app ->
+            val label = pm.getApplicationLabel(app).toString().lowercase()
+            val pkg = app.packageName.lowercase()
+            aliases.any { label.contains(it) || pkg.contains(it) }
+        } ?: return "$appName অ্যাপটি খুঁজে পাইনি"
+
+        val res = runRootShell("am force-stop ${match.packageName}")
+        return if (res.startsWith("Root error")) res else "${pm.getApplicationLabel(match)} বন্ধ করে দিয়েছি"
     }
 
     fun runRootShell(cmd: String): String {
+        val suPaths = listOf("/system/bin/su", "/system/xbin/su", "/sbin/su", "/data/adb/ksu/bin/su", "su")
+        val suBin = suPaths.firstOrNull { it == "su" || File(it).exists() } ?: "su"
         return try {
-            val proc = Runtime.getRuntime().exec(arrayOf("su", "-c", cmd))
+            val proc = Runtime.getRuntime().exec(arrayOf(suBin, "-c", cmd))
             val out = BufferedReader(InputStreamReader(proc.inputStream)).readText()
             val err = BufferedReader(InputStreamReader(proc.errorStream)).readText()
-            proc.waitFor()
-            (out + err).ifBlank { "Executed: $cmd" }
-        } catch (e: Exception) {
-            "Root shell error: ${e.message}"
+            val code = proc.waitFor()
+            if (code != 0 && out.isBlank()) {
+                "Root error: KernelSU অ্যাপে গিয়ে Aniya AI-কে Superuser পারমিশন দিন"
+            } else {
+                (out + err).ifBlank { "কাজটি সম্পন্ন হয়েছে" }
+            }
+        } catch (_: Exception) {
+            "Root error: KernelSU অ্যাপে গিয়ে Aniya AI-কে Superuser পারমিশন দিন"
         }
     }
 
@@ -125,6 +163,6 @@ class ActionExecutor(private val context: Context) {
     fun batteryStatus(): String {
         val bm = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
         val pct = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
-        return "Battery is at $pct percent"
+        return "ব্যাটারি এখন $pct পার্সেন্ট আছে"
     }
 }

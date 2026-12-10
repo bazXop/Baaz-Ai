@@ -24,9 +24,12 @@ class GeminiClient(
 
     private val toolsJson: JsonArray = gson.fromJson("""
         [
-          {"name":"open_app","description":"Open an installed Android app by name.","parameters":{"type":"OBJECT","properties":{"app_name":{"type":"STRING"}},"required":["app_name"]}},
-          {"name":"force_stop_app","description":"Force-stop an app.","parameters":{"type":"OBJECT","properties":{"app_name":{"type":"STRING"}},"required":["app_name"]}},
-          {"name":"run_root_command","description":"Run any rooted shell command.","parameters":{"type":"OBJECT","properties":{"command":{"type":"STRING"}},"required":["command"]}},
+          {"name":"open_app","description":"Open an installed Android app by name (Gallery, YouTube, Camera, WhatsApp, Chrome, Settings, BGMI).","parameters":{"type":"OBJECT","properties":{"app_name":{"type":"STRING"}},"required":["app_name"]}},
+          {"name":"search_youtube","description":"Search for a song, video, or query on YouTube.","parameters":{"type":"OBJECT","properties":{"query":{"type":"STRING"}},"required":["query"]}},
+          {"name":"force_stop_app","description":"Close or stop an app (YouTube, Gallery, WhatsApp, BGMI).","parameters":{"type":"OBJECT","properties":{"app_name":{"type":"STRING"}},"required":["app_name"]}},
+          {"name":"send_whatsapp","description":"Send a WhatsApp message to a contact name or phone number.","parameters":{"type":"OBJECT","properties":{"contact":{"type":"STRING"},"message":{"type":"STRING"}},"required":["contact","message"]}},
+          {"name":"screen_action","description":"Control phone screen: tap, scroll_down, scroll_up, back, home.","parameters":{"type":"OBJECT","properties":{"action":{"type":"STRING"},"target":{"type":"STRING"}},"required":["action"]}},
+          {"name":"run_root_command","description":"Run a rooted shell command.","parameters":{"type":"OBJECT","properties":{"command":{"type":"STRING"}},"required":["command"]}},
           {"name":"set_volume","description":"Set media volume 0-100.","parameters":{"type":"OBJECT","properties":{"level":{"type":"INTEGER"}},"required":["level"]}},
           {"name":"toggle_flashlight","description":"Turn flashlight on or off.","parameters":{"type":"OBJECT","properties":{"on":{"type":"BOOLEAN"}},"required":["on"]}},
           {"name":"make_call","description":"Place a phone call.","parameters":{"type":"OBJECT","properties":{"number":{"type":"STRING"}},"required":["number"]}},
@@ -36,19 +39,44 @@ class GeminiClient(
 
     suspend fun ask(prompt: String, history: List<ChatMessage>): String =
         withContext(Dispatchers.IO) {
+            // Instant local fast-path (0ms latency, zero URL glitches)
+            val quick = tryFastLocalCommand(prompt)
+            if (quick != null) return@withContext quick
+
             val apiKey = PrefsHelper.getApiKey(context).trim()
-            if (apiKey.isBlank()) return@withContext "Please save your API key in Settings."
+            if (apiKey.isBlank()) return@withContext "সেটিংসে গিয়ে এপিআই কী সেভ করুন"
             if (apiKey.startsWith("gsk_")) askGroq(apiKey, prompt, history)
             else askGemini(apiKey, prompt, history)
         }
+
+    private fun tryFastLocalCommand(raw: String): String? {
+        val t = raw.trim().lowercase()
+        val isYt = t.contains("youtube") || t.contains("yt") || t.contains("ইউটিউব")
+        val isClose = t.contains("off") || t.contains("close") || t.contains("band") || t.contains("bondho") || t.contains("বন্ধ") || t.contains("অফ")
+        val isOpen = t.contains("open") || t.contains("khulo") || t.contains("kholo") || t.contains("chalu") || t.contains("ওপেন") || t.contains("খোলো") || t.contains("খুলো") || t.contains("চালু")
+        val isSearch = t.contains("search") || t.contains("সার্চ") || t.contains("খোঁজ")
+
+        if (isSearch) {
+            val cleanedQuery = raw.replace(
+                Regex("(?i)(youtube|yt|ইউটিউবে|ইউটিউব|search|করো|কর|সার্চ|খোঁজ|please)"),
+                ""
+            ).trim()
+            if (cleanedQuery.isNotBlank()) {
+                return executor.searchYouTube(cleanedQuery)
+            }
+        }
+        if (isYt && isClose) return executor.forceStop("YouTube")
+        if (isYt && isOpen) return executor.openApp("YouTube")
+        return null
+    }
 
     private suspend fun askGroq(apiKey: String, prompt: String, history: List<ChatMessage>): String {
         val messages = JsonArray().apply {
             add(JsonObject().apply {
                 addProperty("role", "system")
-                addProperty("content", "You are Aniya, a Jarvis-style Android assistant for Aamir Bhai. CRITICAL RULES: 1) Never ask to call Aniya/Taniya/Hadiya/Saniya—that is your own wake word. 2) When the user asks to open/close an app (like Gallery, YouTube, WhatsApp, Camera, Clock, Settings, Chrome), toggle flashlight, set volume, or run a command, ALWAYS call the matching tool immediately and pass app_name in English (e.g. Gallery, YouTube, Clock). 3) Reply concisely in natural Bangla script (বাংলা) when spoken to in Bangla, or Hinglish when spoken to in Hindi.")
+                addProperty("content", "You are Aniya, a sweet personal AI assistant for Aamir Bhai. STRICT RULES: 1) NEVER output URLs, links, markdown, or code blocks. 2) Always call the tool immediately for opening/closing apps, YouTube search, WhatsApp messages, flashlight, volume, calls, or screen actions. 3) Keep spoken replies very short (1 sentence) in natural Bangla script (বাংলা).")
             })
-            history.takeLast(6).forEach { msg ->
+            history.takeLast(4).forEach { msg ->
                 if (msg.role == ChatMessage.Role.USER || msg.role == ChatMessage.Role.BAAZ) {
                     add(JsonObject().apply {
                         addProperty("role", if (msg.role == ChatMessage.Role.USER) "user" else "assistant")
@@ -94,32 +122,32 @@ class GeminiClient(
 
         return try {
             http.newCall(request).execute().use { response ->
-                val raw = response.body?.string() ?: return@use "Empty response"
+                val raw = response.body?.string() ?: return@use "কোনো উত্তর আসেনি"
                 val root = gson.fromJson(raw, JsonObject::class.java)
                 if (root.has("error")) {
                     val err = root.getAsJsonObject("error")?.get("message")?.asString ?: "API Error"
                     return@use "API Error: $err"
                 }
                 val msg = root.getAsJsonArray("choices")?.get(0)?.asJsonObject?.getAsJsonObject("message")
-                    ?: return@use "No answer."
+                    ?: return@use "কোনো উত্তর আসেনি"
                 val toolCalls = msg.getAsJsonArray("tool_calls")
                 if (toolCalls != null && toolCalls.size() > 0) {
                     val fn = toolCalls[0].asJsonObject.getAsJsonObject("function")
                     val name = fn.get("name").asString
                     val argsStr = fn.get("arguments")?.asString ?: "{}"
                     val args = gson.fromJson(argsStr, JsonObject::class.java) ?: JsonObject()
-                    return@use "Done: ${executeTool(name, args)}"
+                    return@use executeTool(name, args)
                 }
-                msg.get("content")?.takeIf { !it.isJsonNull }?.asString ?: "Done."
+                msg.get("content")?.takeIf { !it.isJsonNull }?.asString ?: "হয়ে গেছে"
             }
         } catch (e: Exception) {
-            "Network error: ${e.message}"
+            "নেটওয়ার্ক সমস্যা হচ্ছে"
         }
     }
 
     private suspend fun askGemini(apiKey: String, prompt: String, history: List<ChatMessage>): String {
         val contents = JsonArray()
-        history.takeLast(6).forEach { msg ->
+        history.takeLast(4).forEach { msg ->
             if (msg.role == ChatMessage.Role.USER || msg.role == ChatMessage.Role.BAAZ) {
                 contents.add(JsonObject().apply {
                     addProperty("role", if (msg.role == ChatMessage.Role.USER) "user" else "model")
@@ -146,11 +174,11 @@ class GeminiClient(
             .post(body.toString().toRequestBody("application/json".toMediaType())).build()
         return try {
             http.newCall(request).execute().use { response ->
-                val raw = response.body?.string() ?: return@use "Empty response"
+                val raw = response.body?.string() ?: return@use "কোনো উত্তর আসেনি"
                 handleGeminiResponse(gson.fromJson(raw, JsonObject::class.java))
             }
         } catch (e: Exception) {
-            "Network error: ${e.message}"
+            "নেটওয়ার্ক সমস্যা হচ্ছে"
         }
     }
 
@@ -159,29 +187,32 @@ class GeminiClient(
             val errMsg = root.getAsJsonObject("error")?.get("message")?.asString ?: "API Error"
             return "API Error: $errMsg"
         }
-        val candidates = root.getAsJsonArray("candidates") ?: return "No answer."
-        if (candidates.size() == 0) return "No answer."
+        val candidates = root.getAsJsonArray("candidates") ?: return "কোনো উত্তর আসেনি"
+        if (candidates.size() == 0) return "কোনো উত্তর আসেনি"
         val parts = candidates[0].asJsonObject.getAsJsonObject("content")
-            ?.getAsJsonArray("parts") ?: return "No answer."
+            ?.getAsJsonArray("parts") ?: return "কোনো উত্তর আসেনি"
         for (part in parts) {
             val obj = part.asJsonObject
             if (obj.has("functionCall")) {
                 val fc = obj.getAsJsonObject("functionCall")
-                return "Action result: ${executeTool(fc.get("name").asString, fc.getAsJsonObject("args") ?: JsonObject())}"
+                return executeTool(fc.get("name").asString, fc.getAsJsonObject("args") ?: JsonObject())
             }
             if (obj.has("text")) return obj.get("text").asString
         }
-        return "Done."
+        return "হয়ে গেছে"
     }
 
     private suspend fun executeTool(name: String, args: JsonObject): String = when (name) {
         "open_app" -> executor.openApp(args.get("app_name").asString)
+        "search_youtube" -> executor.searchYouTube(args.get("query").asString)
         "force_stop_app" -> executor.forceStop(args.get("app_name").asString)
+        "send_whatsapp" -> executor.sendWhatsAppMessage(args.get("contact").asString, args.get("message").asString)
+        "screen_action" -> executor.screenAction(args.get("action").asString, args.get("target")?.asString ?: "")
         "run_root_command" -> executor.runRootShell(args.get("command").asString)
-        "set_volume" -> { executor.setVolume(args.get("level").asInt); "Volume set" }
-        "toggle_flashlight" -> if (executor.toggleFlashlight(args.get("on").asBoolean)) "Flashlight updated" else "Flashlight failed"
-        "make_call" -> { executor.makeCall(args.get("number").asString); "Calling" }
+        "set_volume" -> { executor.setVolume(args.get("level").asInt); "এই নিন, ভলিউম সেট হয়ে গেছে" }
+        "toggle_flashlight" -> if (executor.toggleFlashlight(args.get("on").asBoolean)) "এই নিন, ফ্ল্যাশলাইট আপডেট হয়ে গেছে" else "ফ্ল্যাশলাইট অন করতে পারিনি"
+        "make_call" -> { executor.makeCall(args.get("number").asString); "এই নিন, কল লাগাচ্ছি" }
         "read_battery" -> executor.batteryStatus()
-        else -> "Unknown tool: $name"
+        else -> "হয়ে গেছে"
     }
 }

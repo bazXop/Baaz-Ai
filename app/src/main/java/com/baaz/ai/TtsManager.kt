@@ -1,23 +1,259 @@
 package com.baaz.ai
+
 import android.content.Context
+import android.media.AudioAttributes
+import android.media.MediaPlayer
 import android.speech.tts.TextToSpeech
-import java.util.Locale
-class TtsManager(context: Context) : TextToSpeech.OnInitListener {
-    private val tts = TextToSpeech(context.applicationContext, this)
-    private var ready = false
-    override fun onInit(status: Int) {
-        if (status == TextToSpeech.SUCCESS) { ready = true; tts.setSpeechRate(1.05f) }
+import com.google.gson.JsonObject
+import kotlinx.coroutines.*
+import okhttp3.*
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
+import okio.ByteString
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.net.URLEncoder
+import java.security.MessageDigest
+import java.text.SimpleDateFormat
+import java.util.*
+import java.util.concurrent.TimeUnit
+
+class TtsManager(private val context: Context) {
+    companion object {
+        // Agar ElevenLabs key (sk_...) ho toh yahan paste karo:
+        const val ELEVENLABS_API_KEY = ""
+        const val BUNTY_VOICE_ID = "pNInz6obpgDQGcFmaJgB"
     }
-    fun speak(text: String, languageTag: String) {
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var fallbackTts: TextToSpeech? = null
+    private var ready = false
+    private var mediaPlayer: MediaPlayer? = null
+
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(15, TimeUnit.SECONDS)
+        .build()
+
+    init {
+        fallbackTts = TextToSpeech(context) { status ->
+            if (status == TextToSpeech.SUCCESS) {
+                ready = true
+                fallbackTts?.setPitch(1.1f)
+                fallbackTts?.setSpeechRate(0.95f)
+            }
+        }
+    }
+
+    fun speak(text: String, lang: String) {
+        // URLs aur faltu symbols hatao taaki kabhi http://... na bole
+        val clean = text
+            .replace(Regex("https?://\\S+"), "")
+            .replace(Regex("www\\.\\S+"), "")
+            .replace(Regex("[*#_`~<>\\[\\]{}|]"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        if (clean.isBlank()) return
+
+        scope.launch {
+            val playedEleven = speakElevenLabs(clean)
+            if (playedEleven) return@launch
+
+            val playedEdge = speakEdgeNeural(clean, lang)
+            if (playedEdge) return@launch
+
+            val playedNeuralMp3 = speakGoogleNeuralMp3(clean, lang)
+            if (playedNeuralMp3) return@launch
+
+            withContext(Dispatchers.Main) {
+                speakFallback(clean, lang)
+            }
+        }
+    }
+
+    private fun speakElevenLabs(text: String): Boolean {
+        val key = ELEVENLABS_API_KEY.trim()
+        if (!key.startsWith("sk_")) return false
+        return try {
+            val json = JsonObject().apply {
+                addProperty("text", text)
+                addProperty("model_id", "eleven_flash_v2_5")
+                add("voice_settings", JsonObject().apply {
+                    addProperty("stability", 0.45)
+                    addProperty("similarity_boost", 0.80)
+                    addProperty("style", 0.35)
+                })
+            }
+            val req = Request.Builder()
+                .url("https://api.elevenlabs.io/v1/text-to-speech/$BUNTY_VOICE_ID?output_format=mp3_44100_128")
+                .addHeader("xi-api-key", key)
+                .addHeader("Content-Type", "application/json")
+                .post(json.toString().toRequestBody("application/json".toMediaType()))
+                .build()
+
+            client.newCall(req).execute().use { resp ->
+                val bytes = resp.body?.bytes()
+                if (resp.isSuccessful && bytes != null && bytes.size > 1000) {
+                    playMp3(bytes)
+                    true
+                } else false
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun generateSecMsGec(): String {
+        val trustedToken = "6A5AA1D4EAFF4E9FB37E23D68491D6F4"
+        val unixSeconds = System.currentTimeMillis() / 1000L
+        val winSeconds = unixSeconds + 11644473600L
+        val rounded = winSeconds - (winSeconds % 300L)
+        val ticks = rounded * 10_000_000L
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest("$ticks$trustedToken".toByteArray(Charsets.US_ASCII))
+        return digest.joinToString("") { "%02X".format(it) }
+    }
+
+    private suspend fun speakEdgeNeural(text: String, lang: String): Boolean =
+        withTimeoutOrNull(6000L) {
+            suspendCancellableCoroutine { cont ->
+                val voice = if (lang == "hi") "hi-IN-SwaraNeural" else "bn-IN-TanishaaNeural"
+                val xmlLang = if (lang == "hi") "hi-IN" else "bn-IN"
+                val reqId = UUID.randomUUID().toString().replace("-", "")
+                val secMsGec = generateSecMsGec()
+                val timestamp = SimpleDateFormat(
+                    "EEE MMM dd yyyy HH:mm:ss 'GMT+0000 (Coordinated Universal Time)'",
+                    Locale.US
+                ).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date())
+
+                val url = "wss://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1" +
+                    "?TrustedClientToken=6A5AA1D4EAFF4E9FB37E23D68491D6F4" +
+                    "&Sec-MS-GEC=$secMsGec" +
+                    "&Sec-MS-GEC-Version=1-130.0.2849.68" +
+                    "&ConnectionId=$reqId"
+
+                val request = Request.Builder()
+                    .url(url)
+                    .addHeader("Origin", "chrome-extension://jdiccldimpdaibmpdkjnbmckianbfold")
+                    .addHeader(
+                        "User-Agent",
+                        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36 Edg/130.0.0.0"
+                    )
+                    .build()
+
+                val audioBuffer = ByteArrayOutputStream()
+                var finished = false
+
+                fun completeOnce(result: Boolean) {
+                    if (!finished) {
+                        finished = true
+                        if (cont.isActive) cont.resumeWith(Result.success(result))
+                    }
+                }
+
+                val ws = client.newWebSocket(request, object : WebSocketListener() {
+                    override fun onOpen(webSocket: WebSocket, response: Response) {
+                        val configMsg = "X-Timestamp:$timestamp\r\nContent-Type:application/json; charset=utf-8\r\nPath:speech.config\r\n\r\n" +
+                            """{"context":{"synthesis":{"audio":{"metadataoptions":{"sentenceBoundaryEnabled":false,"wordBoundaryEnabled":false},"outputFormat":"audio-24khz-48kbitrate-mono-mp3"}}}}"""
+                        webSocket.send(configMsg)
+
+                        val escaped = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+                        val ssml = "<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='$xmlLang'>" +
+                            "<voice name='$voice'><prosody pitch='+3Hz' rate='+2\%'>$escaped</prosody></voice></speak>"
+                        val ssmlMsg = "X-RequestId:$reqId\r\nContent-Type:application/ssml+xml\r\nX-Timestamp:$timestamp\r\nPath:ssml\r\n\r\n$ssml"
+                        webSocket.send(ssmlMsg)
+                    }
+
+                    override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
+                        val raw = bytes.toByteArray()
+                        if (raw.size > 2) {
+                            val headerLen = ((raw[0].toInt() and 0xFF) shl 8) or (raw[1].toInt() and 0xFF)
+                            val offset = 2 + headerLen
+                            if (offset < raw.size) {
+                                audioBuffer.write(raw, offset, raw.size - offset)
+                            }
+                        }
+                    }
+
+                    override fun onMessage(webSocket: WebSocket, text: String) {
+                        if (text.contains("Path:turn.end")) {
+                            webSocket.close(1000, "done")
+                            val mp3Bytes = audioBuffer.toByteArray()
+                            if (mp3Bytes.isNotEmpty()) {
+                                playMp3(mp3Bytes)
+                                completeOnce(true)
+                            } else {
+                                completeOnce(false)
+                            }
+                        }
+                    }
+
+                    override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                        completeOnce(false)
+                    }
+                })
+
+                cont.invokeOnCancellation { ws.cancel() }
+            }
+        } ?: false
+
+    private fun speakGoogleNeuralMp3(text: String, lang: String): Boolean {
+        return try {
+            val tl = if (lang == "hi") "hi" else "bn"
+            val q = URLEncoder.encode(text.take(180), "UTF-8")
+            val url = "https://translate.googleapis.com/translate_tts?ie=UTF-8&tl=$tl&client=gtx&q=$q"
+            val req = Request.Builder()
+                .url(url)
+                .addHeader("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/130.0 Mobile Safari/537.36")
+                .build()
+            client.newCall(req).execute().use { resp ->
+                val bytes = resp.body?.bytes()
+                if (resp.isSuccessful && bytes != null && bytes.size > 400) {
+                    playMp3(bytes)
+                    true
+                } else false
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun playMp3(bytes: ByteArray) {
+        try {
+            val tempFile = File(context.cacheDir, "aniya_voice_${System.currentTimeMillis()}.mp3")
+            tempFile.writeBytes(bytes)
+            mediaPlayer?.release()
+            mediaPlayer = MediaPlayer().apply {
+                setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .build()
+                )
+                setDataSource(tempFile.absolutePath)
+                setOnCompletionListener { tempFile.delete() }
+                prepare()
+                start()
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun speakFallback(text: String, lang: String) {
         if (!ready) return
-        val locale = when {
-            languageTag.startsWith("bn") -> Locale("bn", "IN")
-            languageTag.startsWith("hi") -> Locale("hi", "IN")
+        val locale = when (lang) {
+            "bn" -> Locale("bn", "IN")
+            "hi" -> Locale("hi", "IN")
             else -> Locale("en", "IN")
         }
-        if (tts.isLanguageAvailable(locale) >= TextToSpeech.LANG_AVAILABLE) tts.language = locale
-        tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "baaz-${System.currentTimeMillis()}")
+        fallbackTts?.language = locale
+        fallbackTts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "aniya_tts")
     }
-    fun stop() { tts.stop() }
-    fun shutdown() { tts.stop(); tts.shutdown() }
+
+    fun shutdown() {
+        scope.cancel()
+        mediaPlayer?.release()
+        fallbackTts?.stop()
+        fallbackTts?.shutdown()
+    }
 }

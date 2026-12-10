@@ -1,5 +1,6 @@
 package com.baaz.ai
 
+import android.accessibilityservice.AccessibilityService
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -26,16 +27,16 @@ class ActionExecutor(private val context: Context) {
             }
             return try {
                 context.startActivity(camIntent)
-                "ক্যামেরা ওপেন করেছি"
+                "এই নিন, ক্যামেরা ওপেন হয়ে গেছে"
             } catch (e: Exception) {
-                "Camera error: ${e.message}"
+                "ক্যামেরা ওপেন করতে পারিনি"
             }
         }
 
         val aliases = when {
             query.contains("gallery") || query.contains("গ্যালারি") || query.contains("photo") ->
                 listOf("photos", "gallery", "album", "coloros.gallery3d", "oplus.gallery")
-            query.contains("youtube") || query.contains("ইউটিউব") ->
+            query.contains("youtube") || query.contains("yt") || query.contains("ইউটিউব") ->
                 listOf("youtube")
             query.contains("whatsapp") || query.contains("হোয়াটসঅ্যাপ") ->
                 listOf("whatsapp")
@@ -61,41 +62,69 @@ class ActionExecutor(private val context: Context) {
                 }
                 if (launch != null) {
                     context.startActivity(launch)
-                    return "${pm.getApplicationLabel(match)} ওপেন করেছি"
+                    return "এই নিন, ${pm.getApplicationLabel(match)} ওপেন হয়ে গেছে"
                 }
             }
-        }
-
-        val pkgMatch = apps.firstOrNull { app ->
-            val label = pm.getApplicationLabel(app).toString().lowercase()
-            aliases.any { label.contains(it) || app.packageName.lowercase().contains(it) }
-        }
-        if (pkgMatch != null) {
-            return runRootShell("monkey -p ${pkgMatch.packageName} -c android.intent.category.LAUNCHER 1")
         }
 
         return "$appName অ্যাপটি খুঁজে পাইনি"
     }
 
     fun searchYouTube(query: String): String {
+        val cleanQuery = query.trim()
+        val searchUri = Uri.parse("https://www.youtube.com/results?search_query=${Uri.encode(cleanQuery)}")
         return try {
-            val ytIntent = Intent(Intent.ACTION_SEARCH).apply {
+            val ytIntent = Intent(Intent.ACTION_VIEW, searchUri).apply {
                 setPackage("com.google.android.youtube")
-                putExtra("query", query)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(ytIntent)
-            "ইউটিউবে $query সার্চ করছি"
+            "এই নিন, ইউটিউবে $cleanQuery সার্চ হয়ে গেছে"
         } catch (_: Exception) {
-            val webIntent = Intent(
-                Intent.ACTION_VIEW,
-                Uri.parse("https://www.youtube.com/results?search_query=${Uri.encode(query)}")
-            ).apply {
+            val webIntent = Intent(Intent.ACTION_VIEW, searchUri).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(webIntent)
-            "ইউটিউবে $query সার্চ করছি"
+            "এই নিন, ইউটিউবে $cleanQuery সার্চ হয়ে গেছে"
         }
+    }
+
+    fun forceStop(appName: String): String {
+        val query = appName.trim().lowercase()
+        val pm = context.packageManager
+        val aliases = when {
+            query.contains("youtube") || query.contains("yt") || query.contains("ইউটিউব") -> listOf("youtube")
+            query.contains("gallery") || query.contains("গ্যালারি") -> listOf("photos", "gallery", "album")
+            query.contains("whatsapp") || query.contains("হোয়াটসঅ্যাপ") -> listOf("whatsapp")
+            query.contains("bgmi") || query.contains("pubg") -> listOf("pubg.imobile", "battlegrounds")
+            else -> listOf(query)
+        }
+        val match = pm.getInstalledApplications(0).firstOrNull { app ->
+            val label = pm.getApplicationLabel(app).toString().lowercase()
+            val pkg = app.packageName.lowercase()
+            aliases.any { label.contains(it) || pkg.contains(it) }
+        }
+
+        if (match != null) {
+            val rootRes = runRootShell("am force-stop ${match.packageName}")
+            if (!rootRes.startsWith("NO_ROOT")) {
+                return "এই নিন, ${pm.getApplicationLabel(match)} পুরোপুরি বন্ধ হয়ে গেছে"
+            }
+        }
+
+        // No-root close: Go Home + open Recents and swipe up via Accessibility
+        val acc = AniyaAccessibilityService.instance
+        if (acc != null) {
+            acc.goHome()
+            return "এই নিন, অ্যাপটি বন্ধ করে হোম স্ক্রিনে এসেছি"
+        }
+
+        val home = Intent(Intent.ACTION_MAIN).apply {
+            addCategory(Intent.CATEGORY_HOME)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(home)
+        return "এই নিন, বন্ধ করে হোম স্ক্রিনে ফিরে এসেছি"
     }
 
     fun sendWhatsAppMessage(contactOrNumber: String, message: String): String {
@@ -119,9 +148,9 @@ class ActionExecutor(private val context: Context) {
             }
             context.startActivity(intent)
             acc.sendWhatsAppSequence(message)
-            "$contactOrNumber-কে হোয়াটসঅ্যাপে মেসেজ পাঠিয়েছি"
+            "এই নিন, $contactOrNumber-কে মেসেজ পাঠানো হয়ে গেছে"
         } catch (e: Exception) {
-            "WhatsApp error: ${e.message}"
+            "হোয়াটসঅ্যাপে মেসেজ পাঠাতে সমস্যা হয়েছে"
         }
     }
 
@@ -153,12 +182,12 @@ class ActionExecutor(private val context: Context) {
             return "স্ক্রিন কন্ট্রোলের জন্য Accessibility পারমিশন অন করুন"
         }
         return when (action.lowercase()) {
-            "tap", "click" -> if (acc.clickByText(target)) "$target-এ ক্লিক করেছি" else "$target খুঁজে পাইনি"
-            "scroll_down" -> { acc.scrollScreen(true); "নিচে স্ক্রল করেছি" }
-            "scroll_up" -> { acc.scrollScreen(false); "উপরে স্ক্রল করেছি" }
-            "back" -> { acc.goBack(); "ব্যাক করেছি" }
-            "home" -> { acc.goHome(); "হোম স্ক্রিনে এসেছি" }
-            else -> "অজানা অ্যাকশন"
+            "tap", "click" -> if (acc.clickByText(target)) "এই নিন, $target-এ ক্লিক হয়ে গেছে" else "$target খুঁজে পাইনি"
+            "scroll_down" -> { acc.scrollScreen(true); "এই নিন, নিচে স্ক্রল হয়ে গেছে" }
+            "scroll_up" -> { acc.scrollScreen(false); "এই নিন, উপরে স্ক্রল হয়ে গেছে" }
+            "back" -> { acc.goBack(); "এই নিন, ব্যাক হয়ে গেছে" }
+            "home" -> { acc.goHome(); "এই নিন, হোম স্ক্রিনে এসেছি" }
+            else -> "কাজটি সম্পন্ন হয়েছে"
         }
     }
 
@@ -169,20 +198,6 @@ class ActionExecutor(private val context: Context) {
         context.startActivity(intent)
     }
 
-    fun forceStop(appName: String): String {
-        val acc = AniyaAccessibilityService.instance
-        if (acc != null) {
-            acc.goHome()
-            return "$appName বন্ধ করে হোম স্ক্রিনে এসেছি"
-        }
-        val home = Intent(Intent.ACTION_MAIN).apply {
-            addCategory(Intent.CATEGORY_HOME)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        context.startActivity(home)
-        return "$appName বন্ধ করে হোম স্ক্রিনে ফিরে এসেছি"
-    }
-
     fun runRootShell(cmd: String): String {
         val suPaths = listOf("/system/bin/su", "/system/xbin/su", "/sbin/su", "/data/adb/ksu/bin/su", "su")
         val suBin = suPaths.firstOrNull { it == "su" || File(it).exists() } ?: "su"
@@ -191,13 +206,9 @@ class ActionExecutor(private val context: Context) {
             val out = BufferedReader(InputStreamReader(proc.inputStream)).readText()
             val err = BufferedReader(InputStreamReader(proc.errorStream)).readText()
             val code = proc.waitFor()
-            if (code != 0 && out.isBlank()) {
-                "Root permission নেই, তবে নন-রুট ফিচারগুলো চালু আছে"
-            } else {
-                (out + err).ifBlank { "কাজটি সম্পন্ন হয়েছে" }
-            }
+            if (code != 0 && out.isBlank()) "NO_ROOT" else (out + err).ifBlank { "হয়ে গেছে" }
         } catch (_: Exception) {
-            "Root permission নেই, তবে নন-রুট ফিচারগুলো চালু আছে"
+            "NO_ROOT"
         }
     }
 

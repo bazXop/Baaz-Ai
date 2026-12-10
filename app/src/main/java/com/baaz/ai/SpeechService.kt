@@ -85,7 +85,6 @@ class SpeechService : Service() {
                 override fun onBufferReceived(buffer: ByteArray?) {}
                 override fun onEndOfSpeech() {}
                 override fun onEvent(eventType: Int, params: Bundle?) {}
-
                 override fun onPartialResults(partialResults: Bundle?) {}
 
                 override fun onError(error: Int) {
@@ -143,6 +142,20 @@ class SpeechService : Service() {
         }
     }
 
+    private fun isActionCommand(text: String): Boolean {
+        val t = text.lowercase()
+        val keywords = listOf(
+            "open", "khulo", "kholo", "chalu", "ওপেন", "খোলো", "খুলো", "চালু",
+            "close", "off", "band", "bondho", "বন্ধ", "অফ",
+            "search", "সার্চ", "খোঁজ",
+            "flashlight", "torch", "ফ্ল্যাশলাইট", "টর্চ",
+            "volume", "ভলিউম", "সাউন্ড",
+            "whatsapp", "message", "হোয়াটসঅ্যাপ", "মেসেজ",
+            "call", "কল", "scroll", "স্ক্রল", "back", "ব্যাক", "home", "হোম", "battery", "ব্যাটারি"
+        )
+        return keywords.any { t.contains(it) }
+    }
+
     private fun handleHeard(raw: String) {
         val cleaned = raw.replace(
             Regex("(?i)(aniya|ania|aaniya|anyaa|aniyah|anaya|haniya|niya|aliya|taniya|hadiya|saniya|baniya|अनया|आनिया|अनिया|अन्य|हानियां|हानिया|निया|नियां|आलिया|আনিয়া|আনিয়া|আনায়া|অন্য|হানিয়া|নিয়া|তানিয়া|হাদিয়া|সানিয়া|বানিয়া)"),
@@ -165,20 +178,26 @@ class SpeechService : Service() {
         scope.launch {
             logToUi(ChatMessage.Role.USER, command)
             history.add(ChatMessage(ChatMessage.Role.USER, command))
+
+            val actionMode = isActionCommand(command)
+            if (actionMode) {
+                tts.speak("ঠিক আছে আমির ভাই", "bn")
+                delay(750L)
+            }
+
             val reply = withContext(Dispatchers.IO) {
                 gemini.ask(command, history)
             }
             history.add(ChatMessage(ChatMessage.Role.BAAZ, reply))
             logToUi(ChatMessage.Role.BAAZ, reply)
             tts.speak(reply, detectLanguage(reply))
-            restartListening(2500L)
+            restartListening(2200L)
         }
     }
 
     private fun detectLanguage(text: String): String = when {
         text.any { it in '\u0980'..'\u09FF' } -> "bn"
         text.any { it in '\u0900'..'\u097F' } -> "hi"
-        Regex("\\b(hai|kya|nahi|haan|bolo|bhai|kar|raha|mera|tera)\\b", RegexOption.IGNORE_CASE).containsMatchIn(text) -> "hi"
         else -> "bn"
     }
 

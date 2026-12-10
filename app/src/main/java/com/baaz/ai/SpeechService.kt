@@ -157,7 +157,7 @@ class SpeechService : Service() {
 
     private fun handleHeard(raw: String) {
         if (WakeWordDetector.containsWakeWord(raw)) {
-            val afterWake = raw.replace(Regex("(?i)\\b(aniya|ania|aaniya|anyaa|aniyah|anaya|haniya|niya|अनया|आनिया|अनिया|अन्य|हानियां|हानिया|निया|আনিয়া|আনিয়া|আনায়া|অন্য|হানিয়া|নিয়া)\\b"), "").trim()
+            val afterWake = raw.replace(Regex("(?i)\\b(aniya|ania|aaniya|anyaa|aniyah|anaya|haniya|niya|अनया|आनिया|अनिया|अन्य|हानियां|हानिया|निया|आलिया|আনিয়া|আনিয়া|আনায়া|অন্য|হানিয়া|নিয়া)\\b"), "").trim()
             if (afterWake.length > 2) {
                 awaitingCommand = false
                 resetJob?.cancel()

@@ -25,7 +25,8 @@ class GeminiClient(
     private val toolsJson: JsonArray = gson.fromJson("""
         [
           {"name":"open_app","description":"Open an installed Android app by name (Gallery, YouTube, Camera, WhatsApp, Chrome, Settings, BGMI).","parameters":{"type":"OBJECT","properties":{"app_name":{"type":"STRING"}},"required":["app_name"]}},
-          {"name":"search_youtube","description":"Search for a song, video, or query on YouTube.","parameters":{"type":"OBJECT","properties":{"query":{"type":"STRING"}},"required":["query"]}},
+          {"name":"search_youtube","description":"Search for a song, video, or query on YouTube app.","parameters":{"type":"OBJECT","properties":{"query":{"type":"STRING"}},"required":["query"]}},
+          {"name":"web_search","description":"Search live internet for current weather, live cricket/football scores, breaking news, prices, or real-time facts.","parameters":{"type":"OBJECT","properties":{"query":{"type":"STRING"}},"required":["query"]}},
           {"name":"force_stop_app","description":"Close or stop an app (YouTube, Gallery, WhatsApp, BGMI).","parameters":{"type":"OBJECT","properties":{"app_name":{"type":"STRING"}},"required":["app_name"]}},
           {"name":"send_whatsapp","description":"Send a WhatsApp message to a contact name or phone number.","parameters":{"type":"OBJECT","properties":{"contact":{"type":"STRING"},"message":{"type":"STRING"}},"required":["contact","message"]}},
           {"name":"screen_action","description":"Control phone screen: tap, scroll_down, scroll_up, back, home.","parameters":{"type":"OBJECT","properties":{"action":{"type":"STRING"},"target":{"type":"STRING"}},"required":["action"]}},
@@ -39,7 +40,6 @@ class GeminiClient(
 
     suspend fun ask(prompt: String, history: List<ChatMessage>): String =
         withContext(Dispatchers.IO) {
-            // Instant local fast-path (0ms latency, zero URL glitches)
             val quick = tryFastLocalCommand(prompt)
             if (quick != null) return@withContext quick
 
@@ -54,9 +54,9 @@ class GeminiClient(
         val isYt = t.contains("youtube") || t.contains("yt") || t.contains("ইউটিউব")
         val isClose = t.contains("off") || t.contains("close") || t.contains("band") || t.contains("bondho") || t.contains("বন্ধ") || t.contains("অফ")
         val isOpen = t.contains("open") || t.contains("khulo") || t.contains("kholo") || t.contains("chalu") || t.contains("ওপেন") || t.contains("খোলো") || t.contains("খুলো") || t.contains("চালু")
-        val isSearch = t.contains("search") || t.contains("সার্চ") || t.contains("খোঁজ")
+        val isYtSearch = isYt && (t.contains("search") || t.contains("সার্চ") || t.contains("খোঁজ"))
 
-        if (isSearch) {
+        if (isYtSearch) {
             val cleanedQuery = raw.replace(
                 Regex("(?i)(youtube|yt|ইউটিউবে|ইউটিউব|search|করো|কর|সার্চ|খোঁজ|please)"),
                 ""
@@ -70,11 +70,11 @@ class GeminiClient(
         return null
     }
 
-    private suspend fun askGroq(apiKey: String, prompt: String, history: List<ChatMessage>): String {
+    private suspend fun askGroq(apiKey: String, prompt: String, history: List<ChatMessage>, allowTools: Boolean = true): String {
         val messages = JsonArray().apply {
             add(JsonObject().apply {
                 addProperty("role", "system")
-                addProperty("content", "You are Aniya, a sweet personal AI assistant for Aamir Bhai. STRICT RULES: 1) NEVER output URLs, links, markdown, or code blocks. 2) Always call the tool immediately for opening/closing apps, YouTube search, WhatsApp messages, flashlight, volume, calls, or screen actions. 3) Keep spoken replies very short (1 sentence) in natural Bangla script (বাংলা).")
+                addProperty("content", "You are Aniya, a sweet personal AI assistant for Aamir Bhai (in Guwahati, Assam). STRICT RULES: 1) NEVER output URLs, links, markdown, or code blocks. 2) Use web_search tool whenever asked about weather, live scores, news, prices, or current facts. 3) Keep spoken replies very short (1-2 sentences) in natural Bangla script (বাংলা).")
             })
             history.takeLast(4).forEach { msg ->
                 if (msg.role == ChatMessage.Role.USER || msg.role == ChatMessage.Role.BAAZ) {
@@ -90,28 +90,29 @@ class GeminiClient(
             })
         }
 
-        val groqTools = JsonArray().apply {
-            toolsJson.forEach { el ->
-                val fn = el.asJsonObject.deepCopy()
-                val params = fn.getAsJsonObject("parameters")
-                params.addProperty("type", "object")
-                val props = params.getAsJsonObject("properties")
-                props?.keySet()?.forEach { k ->
-                    val p = props.getAsJsonObject(k)
-                    p.addProperty("type", p.get("type").asString.lowercase())
-                }
-                add(JsonObject().apply {
-                    addProperty("type", "function")
-                    add("function", fn)
-                })
-            }
-        }
-
         val body = JsonObject().apply {
             addProperty("model", "openai/gpt-oss-120b")
             add("messages", messages)
-            add("tools", groqTools)
-            addProperty("tool_choice", "auto")
+            if (allowTools) {
+                val groqTools = JsonArray().apply {
+                    toolsJson.forEach { el ->
+                        val fn = el.asJsonObject.deepCopy()
+                        val params = fn.getAsJsonObject("parameters")
+                        params.addProperty("type", "object")
+                        val props = params.getAsJsonObject("properties")
+                        props?.keySet()?.forEach { k ->
+                            val p = props.getAsJsonObject(k)
+                            p.addProperty("type", p.get("type").asString.lowercase())
+                        }
+                        add(JsonObject().apply {
+                            addProperty("type", "function")
+                            add("function", fn)
+                        })
+                    }
+                }
+                add("tools", groqTools)
+                addProperty("tool_choice", "auto")
+            }
         }
 
         val request = Request.Builder()
@@ -136,7 +137,16 @@ class GeminiClient(
                     val name = fn.get("name").asString
                     val argsStr = fn.get("arguments")?.asString ?: "{}"
                     val args = gson.fromJson(argsStr, JsonObject::class.java) ?: JsonObject()
-                    return@use executeTool(name, args)
+                    val toolResult = executeTool(name, args)
+                    if (name == "web_search") {
+                        return@use askGroq(
+                            apiKey,
+                            "User asked: '$prompt'. Based on these live results: [$toolResult], give a short 1-sentence natural Bangla spoken answer without any URLs.",
+                            emptyList(),
+                            allowTools = false
+                        )
+                    }
+                    return@use toolResult
                 }
                 msg.get("content")?.takeIf { !it.isJsonNull }?.asString ?: "হয়ে গেছে"
             }
@@ -205,6 +215,7 @@ class GeminiClient(
     private suspend fun executeTool(name: String, args: JsonObject): String = when (name) {
         "open_app" -> executor.openApp(args.get("app_name").asString)
         "search_youtube" -> executor.searchYouTube(args.get("query").asString)
+        "web_search" -> executor.webSearch(args.get("query").asString)
         "force_stop_app" -> executor.forceStop(args.get("app_name").asString)
         "send_whatsapp" -> executor.sendWhatsAppMessage(args.get("contact").asString, args.get("message").asString)
         "screen_action" -> executor.screenAction(args.get("action").asString, args.get("target")?.asString ?: "")

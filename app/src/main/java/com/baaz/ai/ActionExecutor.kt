@@ -238,6 +238,58 @@ class ActionExecutor(private val context: Context) {
         context.startActivity(intent)
     }
 
+    fun webSearch(query: String): String {
+        val q = query.trim()
+        val client = okhttp3.OkHttpClient.Builder()
+            .connectTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
+            .build()
+
+        // Weather fast-path via wttr.in
+        val lower = q.lowercase()
+        if (lower.contains("weather") || lower.contains("mausam") || lower.contains("temperature") || lower.contains("আবহাওয়া") || lower.contains("তাপমাত্রা")) {
+            val city = q.replace(Regex("(?i)(weather|mausam|temperature|forecast|today|ajker|aaj|ka|in|at|of|আবহাওয়া|তাপমাত্রা|কেমন|আজকের)"), "").trim()
+                .ifBlank { "Guwahati" }
+            try {
+                val req = okhttp3.Request.Builder()
+                    .url("https://wttr.in/${Uri.encode(city)}?format=%l:+%C,+%t,+Humidity+%h")
+                    .addHeader("User-Agent", "curl/7.81.0")
+                    .build()
+                client.newCall(req).execute().use { resp ->
+                    val body = resp.body?.string()?.trim().orEmpty()
+                    if (resp.isSuccessful && body.isNotBlank() && !body.contains("Unknown location")) {
+                        return "Live weather: $body"
+                    }
+                }
+            } catch (_: Exception) {}
+        }
+
+        // DuckDuckGo Lite live web search
+        return try {
+            val url = "https://html.duckduckgo.com/html/?q=${Uri.encode(q)}"
+            val req = okhttp3.Request.Builder()
+                .url(url)
+                .addHeader("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/130.0 Mobile Safari/537.36")
+                .build()
+            client.newCall(req).execute().use { resp ->
+                val html = resp.body?.string().orEmpty()
+                val snippets = Regex("<a class=\"result__snippet\"[^>]*>(.*?)</a>", RegexOption.DOT_MATCHES_ALL)
+                    .findAll(html)
+                    .map { it.groupValues[1].replace(Regex("<[^>]+>"), " ").replace(Regex("\s+"), " ").trim() }
+                    .filter { it.isNotBlank() }
+                    .take(3)
+                    .toList()
+                if (snippets.isNotEmpty()) {
+                    "Live search results: " + snippets.joinToString(" | ")
+                } else {
+                    "কোনো লাইভ তথ্য খুঁজে পাওয়া যায়নি"
+                }
+            }
+        } catch (e: Exception) {
+            "ইন্টারনেট সার্চ করতে সমস্যা হয়েছে"
+        }
+    }
+
     fun batteryStatus(): String {
         val bm = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
         val pct = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)

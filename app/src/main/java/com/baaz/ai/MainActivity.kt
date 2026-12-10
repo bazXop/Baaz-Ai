@@ -61,7 +61,7 @@ class MainActivity : ComponentActivity() {
             )
         }
         Scaffold(
-            topBar = { TopAppBar(title = { Text("Baaz AI", fontWeight = FontWeight.Bold) }) },
+            topBar = { TopAppBar(title = { Text("Aniya AI", fontWeight = FontWeight.Bold) }) },
             containerColor = Color.Transparent
         ) { pad ->
             Column(

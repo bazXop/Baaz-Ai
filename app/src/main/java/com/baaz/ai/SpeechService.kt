@@ -45,7 +45,7 @@ class SpeechService : Service() {
         startForegroundCompat()
         if (!isRunning) {
             isRunning = true
-            logToUi(ChatMessage.Role.SYSTEM, "Mic active. Say 'Baaz'...")
+            logToUi(ChatMessage.Role.SYSTEM, "Mic active. Say 'Aniya'...")
             startListening()
         }
         return START_STICKY
@@ -60,8 +60,8 @@ class SpeechService : Service() {
             )
         }
         val notification = NotificationCompat.Builder(this, channelId)
-            .setContentTitle("Baaz AI is listening")
-            .setContentText("Say Baaz to wake me up")
+            .setContentTitle("Aniya AI is listening")
+            .setContentText("Say Aniya to wake me up")
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setOngoing(true)
             .build()
@@ -142,7 +142,7 @@ class SpeechService : Service() {
 
     private fun handleHeard(raw: String) {
         if (WakeWordDetector.containsWakeWord(raw)) {
-            val afterWake = raw.replace(Regex("(?i)\\b(baaz|baz|baaj|bazz|baas|baajh|बाज़|बाज|বাজ|বায)\\b"), "").trim()
+            val afterWake = raw.replace(Regex("(?i)\\b(aniya|ania|aaniya|anyaa|aniyah|anaya|अनया|आनिया|अनिया|আনিয়া|আনিয়া|আনায়া)\\b"), "").trim()
             if (afterWake.length > 2) {
                 awaitingCommand = false
                 resetJob?.cancel()

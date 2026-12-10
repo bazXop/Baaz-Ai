@@ -5,5 +5,5 @@
     android:accessibilityFlags="flagDefault|flagRetrieveInteractiveWindows|flagReportViewIds"
     android:canPerformGestures="true"
     android:canRetrieveWindowContent="true"
-    android:description="@string/app_name"
+    android:description="Aniya AI Screen and WhatsApp Automation"
     android:notificationTimeout="100" />

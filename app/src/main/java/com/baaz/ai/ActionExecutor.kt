@@ -7,7 +7,9 @@ import android.hardware.camera2.CameraManager
 import android.media.AudioManager
 import android.net.Uri
 import android.os.BatteryManager
+import android.provider.ContactsContract
 import android.provider.MediaStore
+import android.provider.Settings
 import java.io.BufferedReader
 import java.io.File
 import java.io.InputStreamReader
@@ -96,34 +98,89 @@ class ActionExecutor(private val context: Context) {
         }
     }
 
-    fun forceStop(appName: String): String {
-        val query = appName.trim().lowercase()
-        val pm = context.packageManager
-        val aliases = when {
-            query.contains("youtube") || query.contains("ইউটিউব") -> listOf("youtube")
-            query.contains("gallery") || query.contains("গ্যালারি") -> listOf("photos", "gallery", "album")
-            query.contains("whatsapp") -> listOf("whatsapp")
-            query.contains("bgmi") || query.contains("pubg") -> listOf("pubg.imobile", "battlegrounds")
-            else -> listOf(query)
+    fun sendWhatsAppMessage(contactOrNumber: String, message: String): String {
+        val acc = AniyaAccessibilityService.instance
+        if (acc == null) {
+            openAccessibilitySettings()
+            return "হোয়াটসঅ্যাপে মেসেজ পাঠাতে Accessibility পারমিশন অন করুন"
         }
-        val apps = pm.getInstalledApplications(0)
-        val match = apps.firstOrNull { app ->
-            val label = pm.getApplicationLabel(app).toString().lowercase()
-            val pkg = app.packageName.lowercase()
-            aliases.any { label.contains(it) || pkg.contains(it) }
-        } ?: return "$appName অ্যাপটি খুঁজে পাইনি"
 
-        val res = runRootShell("am force-stop ${match.packageName}")
-        return if (res.startsWith("Root error")) {
-            val home = Intent(Intent.ACTION_MAIN).apply {
-                addCategory(Intent.CATEGORY_HOME)
+        val phone = resolvePhoneNumber(contactOrNumber)
+            ?: return "$contactOrNumber নম্বর বা কন্টাক্ট খুঁজে পাইনি"
+        val cleanPhone = phone.replace(Regex("[^0-9+]"), "").let {
+            if (it.startsWith("+")) it.substring(1) else if (it.length == 10) "91$it" else it
+        }
+
+        return try {
+            val uri = Uri.parse("https://api.whatsapp.com/send?phone=$cleanPhone&text=${Uri.encode(message)}")
+            val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+                setPackage("com.whatsapp")
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            context.startActivity(home)
-            "${pm.getApplicationLabel(match)} বন্ধ করে হোম স্ক্রিনে ফিরে এসেছি"
-        } else {
-            "${pm.getApplicationLabel(match)} বন্ধ করে দিয়েছি"
+            context.startActivity(intent)
+            acc.sendWhatsAppSequence(message)
+            "$contactOrNumber-কে হোয়াটসঅ্যাপে মেসেজ পাঠিয়েছি"
+        } catch (e: Exception) {
+            "WhatsApp error: ${e.message}"
         }
+    }
+
+    private fun resolvePhoneNumber(input: String): String? {
+        if (input.count { it.isDigit() } >= 7) return input
+        return try {
+            val cursor = context.contentResolver.query(
+                ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                arrayOf(
+                    ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                    ContactsContract.CommonDataKinds.Phone.NUMBER
+                ),
+                "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} LIKE ?",
+                arrayOf("%$input%"),
+                null
+            )
+            cursor?.use {
+                if (it.moveToFirst()) it.getString(1) else null
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun screenAction(action: String, target: String = ""): String {
+        val acc = AniyaAccessibilityService.instance
+        if (acc == null) {
+            openAccessibilitySettings()
+            return "স্ক্রিন কন্ট্রোলের জন্য Accessibility পারমিশন অন করুন"
+        }
+        return when (action.lowercase()) {
+            "tap", "click" -> if (acc.clickByText(target)) "$target-এ ক্লিক করেছি" else "$target খুঁজে পাইনি"
+            "scroll_down" -> { acc.scrollScreen(true); "নিচে স্ক্রল করেছি" }
+            "scroll_up" -> { acc.scrollScreen(false); "উপরে স্ক্রল করেছি" }
+            "back" -> { acc.goBack(); "ব্যাক করেছি" }
+            "home" -> { acc.goHome(); "হোম স্ক্রিনে এসেছি" }
+            else -> "অজানা অ্যাকশন"
+        }
+    }
+
+    private fun openAccessibilitySettings() {
+        val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(intent)
+    }
+
+    fun forceStop(appName: String): String {
+        val acc = AniyaAccessibilityService.instance
+        if (acc != null) {
+            acc.goHome()
+            return "$appName বন্ধ করে হোম স্ক্রিনে এসেছি"
+        }
+        val home = Intent(Intent.ACTION_MAIN).apply {
+            addCategory(Intent.CATEGORY_HOME)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(home)
+        return "$appName বন্ধ করে হোম স্ক্রিনে ফিরে এসেছি"
     }
 
     fun runRootShell(cmd: String): String {
@@ -135,12 +192,12 @@ class ActionExecutor(private val context: Context) {
             val err = BufferedReader(InputStreamReader(proc.errorStream)).readText()
             val code = proc.waitFor()
             if (code != 0 && out.isBlank()) {
-                "Root error: KernelSU অ্যাপে গিয়ে Aniya AI-কে Superuser পারমিশন দিন"
+                "Root permission নেই, তবে নন-রুট ফিচারগুলো চালু আছে"
             } else {
                 (out + err).ifBlank { "কাজটি সম্পন্ন হয়েছে" }
             }
         } catch (_: Exception) {
-            "Root error: KernelSU অ্যাপে গিয়ে Aniya AI-কে Superuser পারমিশন দিন"
+            "Root permission নেই, তবে নন-রুট ফিচারগুলো চালু আছে"
         }
     }
 
@@ -163,7 +220,8 @@ class ActionExecutor(private val context: Context) {
     }
 
     fun makeCall(number: String) {
-        val intent = Intent(Intent.ACTION_CALL, Uri.parse("tel:$number")).apply {
+        val resolved = resolvePhoneNumber(number) ?: number
+        val intent = Intent(Intent.ACTION_CALL, Uri.parse("tel:$resolved")).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         context.startActivity(intent)

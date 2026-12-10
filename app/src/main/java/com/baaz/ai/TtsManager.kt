@@ -242,6 +242,17 @@ class TtsManager(private val context: Context) {
         fallbackTts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "aniya_tts")
     }
 
+    fun stop() {
+        try {
+            mediaPlayer?.stop()
+            mediaPlayer?.release()
+            mediaPlayer = null
+        } catch (_: Exception) {}
+        try {
+            fallbackTts?.stop()
+        } catch (_: Exception) {}
+    }
+
     fun shutdown() {
         scope.cancel()
         mediaPlayer?.release()

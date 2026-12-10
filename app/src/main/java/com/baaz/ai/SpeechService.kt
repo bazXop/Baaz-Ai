@@ -26,8 +26,10 @@ class SpeechService : Service() {
     private lateinit var executor: ActionExecutor
     private val history = mutableListOf<ChatMessage>()
     private var isRunning = false
-    private var orbManager: JarvisOrbManager? = null
+    private var isSpeaking = false
     private var handledCurrentUtterance = false
+    private var commandJob: Job? = null
+    private var orbManager: JarvisOrbManager? = null
 
     private fun logToUi(role: ChatMessage.Role, text: String) {
         events.tryEmit(ChatMessage(role, text))
@@ -41,6 +43,7 @@ class SpeechService : Service() {
         orbManager = JarvisOrbManager(this) {
             if (isRunning) {
                 isRunning = false
+                interruptSpeaking()
                 recognizer?.stopListening()
                 orbManager?.setListeningState(active = false)
                 logToUi(ChatMessage.Role.SYSTEM, "Orb paused. Tap orb to resume.")
@@ -64,6 +67,14 @@ class SpeechService : Service() {
             startListening()
         }
         return START_STICKY
+    }
+
+    private fun interruptSpeaking() {
+        if (isSpeaking) {
+            isSpeaking = false
+            tts.stop()
+            orbManager?.setListeningState(active = isRunning, speaking = false)
+        }
     }
 
     private fun startForegroundCompat() {
@@ -96,24 +107,36 @@ class SpeechService : Service() {
                 override fun onReadyForSpeech(params: Bundle?) {
                     handledCurrentUtterance = false
                 }
-                override fun onBeginningOfSpeech() {}
+
+                override fun onBeginningOfSpeech() {
+                    // Barge-in: user bolna shuru kare toh purani voice turant roko
+                    interruptSpeaking()
+                }
+
                 override fun onRmsChanged(rmsdB: Float) {}
                 override fun onBufferReceived(buffer: ByteArray?) {}
                 override fun onEndOfSpeech() {}
                 override fun onEvent(eventType: Int, params: Bundle?) {}
-                override fun onPartialResults(partialResults: Bundle?) {}
+
+                override fun onPartialResults(partialResults: Bundle?) {
+                    val partial = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        ?.firstOrNull().orEmpty().trim()
+                    if (partial.length > 2) {
+                        interruptSpeaking()
+                    }
+                }
 
                 override fun onError(error: Int) {
                     if (handledCurrentUtterance) return
                     if (error == SpeechRecognizer.ERROR_CLIENT || error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) {
                         scope.launch {
-                            delay(700L)
+                            delay(600L)
                             initRecognizer()
                             if (isRunning) startListening()
                         }
                         return
                     }
-                    restartListening(350L)
+                    restartListening(300L)
                 }
 
                 override fun onResults(results: Bundle?) {
@@ -122,17 +145,18 @@ class SpeechService : Service() {
                         ?.firstOrNull().orEmpty().trim()
                     if (text.length > 1) {
                         handledCurrentUtterance = true
+                        interruptSpeaking()
                         logToUi(ChatMessage.Role.SYSTEM, "Heard: $text")
                         handleHeard(text)
                     } else {
-                        restartListening(300L)
+                        restartListening(250L)
                     }
                 }
             })
         }
     }
 
-    private fun restartListening(delayMs: Long = 350L) {
+    private fun restartListening(delayMs: Long = 300L) {
         if (!isRunning) return
         scope.launch {
             delay(delayMs)
@@ -154,7 +178,7 @@ class SpeechService : Service() {
             recognizer?.startListening(intent)
         } catch (e: Exception) {
             logToUi(ChatMessage.Role.SYSTEM, "Start error: ${e.message}")
-            restartListening(1000L)
+            restartListening(800L)
         }
     }
 
@@ -172,7 +196,21 @@ class SpeechService : Service() {
         return keywords.any { t.contains(it) }
     }
 
+    private fun isStopCommand(text: String): Boolean {
+        val t = text.trim().lowercase()
+        val stopWords = listOf("stop", "chup", "ruko", "thamo", "থামো", "চুপ", "থাম", "বন্ধ করো")
+        return stopWords.any { t == it || t == "aniya $it" || t == "তানিয়া $it" }
+    }
+
     private fun handleHeard(raw: String) {
+        if (isStopCommand(raw)) {
+            commandJob?.cancel()
+            interruptSpeaking()
+            logToUi(ChatMessage.Role.BAAZ, "ঠিক আছে, থেমে গেছি।")
+            restartListening(350L)
+            return
+        }
+
         val cleaned = raw.replace(
             Regex("(?i)(aniya|ania|aaniya|anyaa|aniyah|anaya|haniya|niya|aliya|taniya|hadiya|saniya|baniya|अनया|आनिया|अनिया|अन्य|हानियां|हानिया|निया|नियां|आलिया|আনিয়া|আনিয়া|আনায়া|অন্য|হানিয়া|নিয়া|তানিয়া|হাদিয়া|সানিয়া|বানিয়া)"),
             ""
@@ -181,8 +219,8 @@ class SpeechService : Service() {
         if (WakeWordDetector.containsWakeWord(raw) && cleaned.length <= 2) {
             val wakeReply = "হ্যাঁ বলুন আমির ভাই"
             logToUi(ChatMessage.Role.BAAZ, wakeReply)
-            tts.speak(wakeReply, "bn")
-            restartListening(1800L)
+            speakWithBargeIn(wakeReply, "bn")
+            restartListening(500L)
             return
         }
 
@@ -190,15 +228,29 @@ class SpeechService : Service() {
         processCommand(finalCommand)
     }
 
-    private fun processCommand(command: String) {
+    private fun speakWithBargeIn(text: String, lang: String) {
+        isSpeaking = true
+        orbManager?.setListeningState(active = true, speaking = true)
+        tts.speak(text, lang)
         scope.launch {
+            delay(2500L)
+            if (isSpeaking) {
+                isSpeaking = false
+                orbManager?.setListeningState(active = isRunning, speaking = false)
+            }
+        }
+    }
+
+    private fun processCommand(command: String) {
+        commandJob?.cancel()
+        commandJob = scope.launch {
             logToUi(ChatMessage.Role.USER, command)
             history.add(ChatMessage(ChatMessage.Role.USER, command))
 
             val actionMode = isActionCommand(command)
             if (actionMode) {
-                tts.speak("ঠিক আছে আমির ভাই", "bn")
-                delay(750L)
+                speakWithBargeIn("ঠিক আছে আমির ভাই", "bn")
+                delay(650L)
             }
 
             val reply = withContext(Dispatchers.IO) {
@@ -206,11 +258,9 @@ class SpeechService : Service() {
             }
             history.add(ChatMessage(ChatMessage.Role.BAAZ, reply))
             logToUi(ChatMessage.Role.BAAZ, reply)
-            orbManager?.setListeningState(active = true, speaking = true)
-            tts.speak(reply, detectLanguage(reply))
-            delay(1200L)
-            orbManager?.setListeningState(active = isRunning, speaking = false)
-            restartListening(2200L)
+            speakWithBargeIn(reply, detectLanguage(reply))
+            // Barge-in ke liye turant mic wapas on karo
+            restartListening(450L)
         }
     }
 
@@ -222,6 +272,7 @@ class SpeechService : Service() {
 
     override fun onDestroy() {
         isRunning = false
+        commandJob?.cancel()
         orbManager?.hide()
         recognizer?.destroy()
         tts.shutdown()

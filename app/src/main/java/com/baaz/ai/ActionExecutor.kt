@@ -312,6 +312,24 @@ class ActionExecutor(private val context: Context) {
         }
     }
 
+    fun activateRoutine(mode: String): String {
+        val m = mode.lowercase()
+        return if (m.contains("game") || m.contains("gaming") || m.contains("bgmi") || m.contains("গেমিং")) {
+            setVolume(85)
+            toggleFlashlight(false)
+            runRootShell("settings put system screen_brightness 255")
+            openApp("BGMI")
+            "গেমিং মোড অন করেছি, ভলিউম বাড়িয়ে বিজিএমআই চালু করছি আমির ভাই"
+        } else {
+            setVolume(0)
+            toggleFlashlight(false)
+            runRootShell("settings put system screen_brightness 15")
+            val acc = AniyaAccessibilityService.instance
+            acc?.goHome()
+            "গুড নাইট আমির ভাই, ভলিউম জিরো এবং ফ্ল্যাশলাইট অফ করে দিয়েছি"
+        }
+    }
+
     fun batteryStatus(): String {
         val bm = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
         val pct = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)

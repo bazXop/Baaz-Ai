@@ -34,7 +34,8 @@ class GeminiClient(
           {"name":"set_volume","description":"Set media volume 0-100.","parameters":{"type":"OBJECT","properties":{"level":{"type":"INTEGER"}},"required":["level"]}},
           {"name":"toggle_flashlight","description":"Turn flashlight on or off.","parameters":{"type":"OBJECT","properties":{"on":{"type":"BOOLEAN"}},"required":["on"]}},
           {"name":"make_call","description":"Place a phone call.","parameters":{"type":"OBJECT","properties":{"number":{"type":"STRING"}},"required":["number"]}},
-          {"name":"read_battery","description":"Read battery status.","parameters":{"type":"OBJECT","properties":{}}}
+          {"name":"read_battery","description":"Read battery status.","parameters":{"type":"OBJECT","properties":{}}},
+          {"name":"run_routine","description":"Activate multi-action autopilot routines: gaming (sets high volume, max brightness, opens BGMI) or sleep (mutes volume, turns off flashlight, dims screen).","parameters":{"type":"OBJECT","properties":{"mode":{"type":"STRING"}},"required":["mode"]}}
         ]
     """.trimIndent(), JsonArray::class.java)
 
@@ -67,6 +68,8 @@ class GeminiClient(
         }
         if (isYt && isClose) return executor.forceStop("YouTube")
         if (isYt && isOpen) return executor.openApp("YouTube")
+        if (t.contains("gaming mode") || t.contains("গেমিং মোড") || t.contains("game mode")) return executor.activateRoutine("gaming")
+        if (t.contains("ঘুমাতে") || t.contains("sone ja") || t.contains("sleep mode") || t.contains("good night")) return executor.activateRoutine("sleep")
         return null
     }
 
@@ -224,6 +227,7 @@ class GeminiClient(
         "toggle_flashlight" -> if (executor.toggleFlashlight(args.get("on").asBoolean)) "এই নিন, ফ্ল্যাশলাইট আপডেট হয়ে গেছে" else "ফ্ল্যাশলাইট অন করতে পারিনি"
         "make_call" -> { executor.makeCall(args.get("number").asString); "এই নিন, কল লাগাচ্ছি" }
         "read_battery" -> executor.batteryStatus()
+        "run_routine" -> executor.activateRoutine(args.get("mode").asString)
         else -> "হয়ে গেছে"
     }
 }

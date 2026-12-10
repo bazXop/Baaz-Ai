@@ -46,7 +46,7 @@ class GeminiClient(
         val messages = JsonArray().apply {
             add(JsonObject().apply {
                 addProperty("role", "system")
-                addProperty("content", "You are Aniya, a helpful Jarvis-style personal AI assistant for Aamir Bhai. Reply concisely in natural Bangla script when spoken to in Bangla, or in Hinglish when spoken to in Hindi.")
+                addProperty("content", "You are Aniya, a Jarvis-style Android assistant for Aamir Bhai. CRITICAL RULES: 1) Never ask to call Aniya/Taniya/Hadiya/Saniya—that is your own wake word. 2) When the user asks to open/close an app (like Gallery, YouTube, WhatsApp, Camera, Clock, Settings, Chrome), toggle flashlight, set volume, or run a command, ALWAYS call the matching tool immediately and pass app_name in English (e.g. Gallery, YouTube, Clock). 3) Reply concisely in natural Bangla script (বাংলা) when spoken to in Bangla, or Hinglish when spoken to in Hindi.")
             })
             history.takeLast(6).forEach { msg ->
                 if (msg.role == ChatMessage.Role.USER || msg.role == ChatMessage.Role.BAAZ) {

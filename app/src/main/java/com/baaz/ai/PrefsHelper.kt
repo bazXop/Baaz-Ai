@@ -9,22 +9,21 @@ object PrefsHelper {
     private const val KEY_VOICE_ID = "elevenlabs_voice_id"
 
     fun getApiKey(ctx: Context): String =
-        ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getString(KEY_API, "") ?: ""
+        ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getString(KEY_API, "")?.trim().orEmpty()
 
     fun saveApiKey(ctx: Context, key: String) {
         ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putString(KEY_API, key.trim()).apply()
     }
 
     fun getElevenKey(ctx: Context): String =
-        ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getString(KEY_ELEVEN, "") ?: ""
+        ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getString(KEY_ELEVEN, "")?.trim().orEmpty()
 
     fun saveElevenKey(ctx: Context, key: String) {
         ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putString(KEY_ELEVEN, key.trim()).apply()
     }
 
     fun getVoiceId(ctx: Context): String =
-        ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE)
-            .getString(KEY_VOICE_ID, "pNInz6obpgDQGcFmaJgB")
+        ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getString(KEY_VOICE_ID, "")?.trim()
             ?.ifBlank { "pNInz6obpgDQGcFmaJgB" } ?: "pNInz6obpgDQGcFmaJgB"
 
     fun saveVoiceId(ctx: Context, id: String) {

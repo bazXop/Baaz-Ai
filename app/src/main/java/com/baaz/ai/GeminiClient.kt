@@ -19,7 +19,7 @@ class GeminiClient(
     private val gson = Gson()
     private val http = OkHttpClient.Builder()
         .connectTimeout(25, TimeUnit.SECONDS)
-        .readTimeout(25, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
         .build()
 
     private val toolsJson: JsonArray = gson.fromJson("""
@@ -30,6 +30,8 @@ class GeminiClient(
           {"name":"force_stop_app","description":"Close or stop an app (YouTube, Gallery, WhatsApp, BGMI).","parameters":{"type":"OBJECT","properties":{"app_name":{"type":"STRING"}},"required":["app_name"]}},
           {"name":"send_whatsapp","description":"Send a WhatsApp message to a contact name or phone number.","parameters":{"type":"OBJECT","properties":{"contact":{"type":"STRING"},"message":{"type":"STRING"}},"required":["contact","message"]}},
           {"name":"screen_action","description":"Control phone screen: tap, scroll_down, scroll_up, back, home.","parameters":{"type":"OBJECT","properties":{"action":{"type":"STRING"},"target":{"type":"STRING"}},"required":["action"]}},
+          {"name":"read_screen","description":"Read and summarize text currently visible on the phone screen.","parameters":{"type":"OBJECT","properties":{}}},
+          {"name":"reply_screen","description":"Type and send a reply directly into the currently open chat screen without needing a contact name.","parameters":{"type":"OBJECT","properties":{"message":{"type":"STRING"}},"required":["message"]}},
           {"name":"run_root_command","description":"Run a rooted shell command.","parameters":{"type":"OBJECT","properties":{"command":{"type":"STRING"}},"required":["command"]}},
           {"name":"set_volume","description":"Set media volume 0-100.","parameters":{"type":"OBJECT","properties":{"level":{"type":"INTEGER"}},"required":["level"]}},
           {"name":"toggle_flashlight","description":"Turn flashlight on or off.","parameters":{"type":"OBJECT","properties":{"on":{"type":"BOOLEAN"}},"required":["on"]}},
@@ -45,9 +47,26 @@ class GeminiClient(
             if (quick != null) return@withContext quick
 
             val apiKey = PrefsHelper.getApiKey(context).trim()
-            if (apiKey.isBlank()) return@withContext "সেটিংসে গিয়ে এপিআই কী সেভ করুন"
-            if (apiKey.startsWith("gsk_")) askGroq(apiKey, prompt, history)
-            else askGemini(apiKey, prompt, history)
+            if (apiKey.isBlank() || apiKey.contains("APNI_KEY")) {
+                return@withContext "সেটিংসে গিয়ে ওলামা বা গ্রক এপিআই কী সেভ করুন"
+            }
+            when {
+                apiKey.startsWith("gsk_") -> askOpenAiCompatible(
+                    url = "https://api.groq.com/openai/v1/chat/completions",
+                    model = "openai/gpt-oss-120b",
+                    apiKey = apiKey,
+                    prompt = prompt,
+                    history = history
+                )
+                apiKey.startsWith("AIza") -> askGemini(apiKey, prompt, history)
+                else -> askOpenAiCompatible(
+                    url = "https://ollama.com/v1/chat/completions",
+                    model = "gpt-oss:120b",
+                    apiKey = apiKey,
+                    prompt = prompt,
+                    history = history
+                )
+            }
         }
 
     private fun tryFastLocalCommand(raw: String): String? {
@@ -73,11 +92,18 @@ class GeminiClient(
         return null
     }
 
-    private suspend fun askGroq(apiKey: String, prompt: String, history: List<ChatMessage>, allowTools: Boolean = true): String {
+    private suspend fun askOpenAiCompatible(
+        url: String,
+        model: String,
+        apiKey: String,
+        prompt: String,
+        history: List<ChatMessage>,
+        allowTools: Boolean = true
+    ): String {
         val messages = JsonArray().apply {
             add(JsonObject().apply {
                 addProperty("role", "system")
-                addProperty("content", "You are Aniya, a sweet personal AI assistant for Aamir Bhai (in Guwahati, Assam). STRICT RULES: 1) NEVER output URLs, links, markdown, or code blocks. 2) Use web_search tool whenever asked about weather, live scores, news, prices, or current facts. 3) Keep spoken replies very short (1-2 sentences) in natural Bangla script (বাংলা).")
+                addProperty("content", "You are Aniya, a sweet personal AI assistant for Aamir Bhai (in Guwahati, Assam). STRICT RULES: 1) NEVER output URLs, links, markdown, or code blocks. 2) Use tools whenever asked to open/close apps, search YouTube, search live internet/weather, read screen, reply to chat, run routines, or control phone. 3) Keep spoken replies very short (1-2 sentences) in natural Bangla script (বাংলা).")
             })
             history.takeLast(4).forEach { msg ->
                 if (msg.role == ChatMessage.Role.USER || msg.role == ChatMessage.Role.BAAZ) {
@@ -94,10 +120,10 @@ class GeminiClient(
         }
 
         val body = JsonObject().apply {
-            addProperty("model", "openai/gpt-oss-120b")
+            addProperty("model", model)
             add("messages", messages)
             if (allowTools) {
-                val groqTools = JsonArray().apply {
+                val toolsArr = JsonArray().apply {
                     toolsJson.forEach { el ->
                         val fn = el.asJsonObject.deepCopy()
                         val params = fn.getAsJsonObject("parameters")
@@ -113,13 +139,13 @@ class GeminiClient(
                         })
                     }
                 }
-                add("tools", groqTools)
+                add("tools", toolsArr)
                 addProperty("tool_choice", "auto")
             }
         }
 
         val request = Request.Builder()
-            .url("https://api.groq.com/openai/v1/chat/completions")
+            .url(url)
             .addHeader("Authorization", "Bearer $apiKey")
             .post(body.toString().toRequestBody("application/json".toMediaType()))
             .build()
@@ -141,11 +167,23 @@ class GeminiClient(
                     val argsStr = fn.get("arguments")?.asString ?: "{}"
                     val args = gson.fromJson(argsStr, JsonObject::class.java) ?: JsonObject()
                     val toolResult = executeTool(name, args)
+                    if (name == "read_screen" && toolResult.startsWith("SCREEN_CONTENT:")) {
+                        return@use askOpenAiCompatible(
+                            url = url,
+                            model = model,
+                            apiKey = apiKey,
+                            prompt = "User asked: '$prompt'. Based on this current screen text: [$toolResult], give a short 1-2 sentence natural Bangla spoken summary or answer without any URLs.",
+                            history = emptyList(),
+                            allowTools = false
+                        )
+                    }
                     if (name == "web_search") {
-                        return@use askGroq(
-                            apiKey,
-                            "User asked: '$prompt'. Based on these live results: [$toolResult], give a short 1-sentence natural Bangla spoken answer without any URLs.",
-                            emptyList(),
+                        return@use askOpenAiCompatible(
+                            url = url,
+                            model = model,
+                            apiKey = apiKey,
+                            prompt = "User asked: '$prompt'. Based on these live results: [$toolResult], give a short 1-sentence natural Bangla spoken answer without any URLs.",
+                            history = emptyList(),
                             allowTools = false
                         )
                     }
@@ -153,7 +191,7 @@ class GeminiClient(
                 }
                 msg.get("content")?.takeIf { !it.isJsonNull }?.asString ?: "হয়ে গেছে"
             }
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             "নেটওয়ার্ক সমস্যা হচ্ছে"
         }
     }
@@ -190,7 +228,7 @@ class GeminiClient(
                 val raw = response.body?.string() ?: return@use "কোনো উত্তর আসেনি"
                 handleGeminiResponse(gson.fromJson(raw, JsonObject::class.java))
             }
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             "নেটওয়ার্ক সমস্যা হচ্ছে"
         }
     }
@@ -222,6 +260,8 @@ class GeminiClient(
         "force_stop_app" -> executor.forceStop(args.get("app_name").asString)
         "send_whatsapp" -> executor.sendWhatsAppMessage(args.get("contact").asString, args.get("message").asString)
         "screen_action" -> executor.screenAction(args.get("action").asString, args.get("target")?.asString ?: "")
+        "read_screen" -> executor.readCurrentScreen()
+        "reply_screen" -> executor.replyCurrentChat(args.get("message").asString)
         "run_root_command" -> executor.runRootShell(args.get("command").asString)
         "set_volume" -> { executor.setVolume(args.get("level").asInt); "এই নিন, ভলিউম সেট হয়ে গেছে" }
         "toggle_flashlight" -> if (executor.toggleFlashlight(args.get("on").asBoolean)) "এই নিন, ফ্ল্যাশলাইট আপডেট হয়ে গেছে" else "ফ্ল্যাশলাইট অন করতে পারিনি"

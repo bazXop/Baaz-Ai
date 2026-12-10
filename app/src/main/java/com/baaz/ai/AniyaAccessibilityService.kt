@@ -28,6 +28,24 @@ class AniyaAccessibilityService : AccessibilityService() {
         super.onDestroy()
     }
 
+    fun readScreenText(): String {
+        val root = rootInActiveWindow ?: return ""
+        val texts = mutableListOf<String>()
+        collectTexts(root, texts)
+        return texts.distinct().joinToString(" | ").take(1800)
+    }
+
+    private fun collectTexts(node: AccessibilityNodeInfo?, out: MutableList<String>) {
+        if (node == null) return
+        val t = node.text?.toString()?.trim()
+        if (!t.isNullOrBlank() && t.length > 1) {
+            out.add(t)
+        }
+        for (i in 0 until node.childCount) {
+            collectTexts(node.getChild(i), out)
+        }
+    }
+
     fun clickByText(target: String): Boolean {
         val root = rootInActiveWindow ?: return false
         val nodes = root.findAccessibilityNodeInfosByText(target)
@@ -46,10 +64,20 @@ class AniyaAccessibilityService : AccessibilityService() {
     fun typeText(text: String): Boolean {
         val root = rootInActiveWindow ?: return false
         val editNode = findEditableNode(root) ?: return false
+        editNode.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
         val args = Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
         }
         return editNode.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+    }
+
+    fun replyOnCurrentScreen(message: String): Boolean {
+        if (!typeText(message)) return false
+        CoroutineScope(Dispatchers.Main).launch {
+            delay(350L)
+            clickByText("Send") || clickByText("পাঠান") || clickByText("भेजें") || clickByText("Post")
+        }
+        return true
     }
 
     private fun findEditableNode(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {

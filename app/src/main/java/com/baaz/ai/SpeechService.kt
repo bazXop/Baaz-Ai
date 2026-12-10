@@ -143,8 +143,8 @@ class SpeechService : Service() {
             if (recognizer == null) initRecognizer()
             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN")
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "hi-IN")
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "bn-IN")
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "bn-IN")
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
             }
@@ -204,7 +204,7 @@ class SpeechService : Service() {
         text.any { it in '\u0980'..'\u09FF' } -> "bn"
         text.any { it in '\u0900'..'\u097F' } -> "hi"
         Regex("\\b(hai|kya|nahi|haan|bolo|bhai|kar|raha|mera|tera)\\b", RegexOption.IGNORE_CASE).containsMatchIn(text) -> "hi"
-        else -> "en"
+        else -> "bn"
     }
 
     override fun onDestroy() {

@@ -1,6 +1,5 @@
 package com.baaz.ai
 
-import android.accessibilityservice.AccessibilityService
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -11,9 +10,12 @@ import android.os.BatteryManager
 import android.provider.ContactsContract
 import android.provider.MediaStore
 import android.provider.Settings
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import java.io.BufferedReader
 import java.io.File
 import java.io.InputStreamReader
+import java.util.concurrent.TimeUnit
 
 class ActionExecutor(private val context: Context) {
 
@@ -28,7 +30,7 @@ class ActionExecutor(private val context: Context) {
             return try {
                 context.startActivity(camIntent)
                 "এই নিন, ক্যামেরা ওপেন হয়ে গেছে"
-            } catch (e: Exception) {
+            } catch (_: Exception) {
                 "ক্যামেরা ওপেন করতে পারিনি"
             }
         }
@@ -112,7 +114,6 @@ class ActionExecutor(private val context: Context) {
             }
         }
 
-        // No-root close: Go Home + open Recents and swipe up via Accessibility
         val acc = AniyaAccessibilityService.instance
         if (acc != null) {
             acc.goHome()
@@ -149,7 +150,7 @@ class ActionExecutor(private val context: Context) {
             context.startActivity(intent)
             acc.sendWhatsAppSequence(message)
             "এই নিন, $contactOrNumber-কে মেসেজ পাঠানো হয়ে গেছে"
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             "হোয়াটসঅ্যাপে মেসেজ পাঠাতে সমস্যা হয়েছে"
         }
     }
@@ -172,6 +173,29 @@ class ActionExecutor(private val context: Context) {
             }
         } catch (_: Exception) {
             null
+        }
+    }
+
+    fun readCurrentScreen(): String {
+        val acc = AniyaAccessibilityService.instance
+        if (acc == null) {
+            openAccessibilitySettings()
+            return "স্ক্রিন পড়ার জন্য Accessibility পারমিশন অন করুন"
+        }
+        val content = acc.readScreenText()
+        return if (content.isBlank()) "স্ক্রিনে কোনো লেখা খুঁজে পাইনি" else "SCREEN_CONTENT: $content"
+    }
+
+    fun replyCurrentChat(message: String): String {
+        val acc = AniyaAccessibilityService.instance
+        if (acc == null) {
+            openAccessibilitySettings()
+            return "রিপ্লাই পাঠাতে Accessibility পারমিশন অন করুন"
+        }
+        return if (acc.replyOnCurrentScreen(message)) {
+            "এই নিন, রিপ্লাই পাঠিয়ে দিয়েছি"
+        } else {
+            "স্ক্রিনে কোনো মেসেজ বক্স খুঁজে পাইনি"
         }
     }
 
@@ -240,18 +264,17 @@ class ActionExecutor(private val context: Context) {
 
     fun webSearch(query: String): String {
         val q = query.trim()
-        val client = okhttp3.OkHttpClient.Builder()
-            .connectTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
-            .readTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
+        val client = OkHttpClient.Builder()
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(10, TimeUnit.SECONDS)
             .build()
 
-        // Weather fast-path via wttr.in
         val lower = q.lowercase()
         if (lower.contains("weather") || lower.contains("mausam") || lower.contains("temperature") || lower.contains("আবহাওয়া") || lower.contains("তাপমাত্রা")) {
             val city = q.replace(Regex("(?i)(weather|mausam|temperature|forecast|today|ajker|aaj|ka|in|at|of|আবহাওয়া|তাপমাত্রা|কেমন|আজকের)"), "").trim()
                 .ifBlank { "Guwahati" }
             try {
-                val req = okhttp3.Request.Builder()
+                val req = Request.Builder()
                     .url("https://wttr.in/${Uri.encode(city)}?format=%l:+%C,+%t,+Humidity+%h")
                     .addHeader("User-Agent", "curl/7.81.0")
                     .build()
@@ -264,18 +287,17 @@ class ActionExecutor(private val context: Context) {
             } catch (_: Exception) {}
         }
 
-        // DuckDuckGo Lite live web search
         return try {
             val url = "https://html.duckduckgo.com/html/?q=${Uri.encode(q)}"
-            val req = okhttp3.Request.Builder()
+            val req = Request.Builder()
                 .url(url)
                 .addHeader("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/130.0 Mobile Safari/537.36")
                 .build()
             client.newCall(req).execute().use { resp ->
                 val html = resp.body?.string().orEmpty()
-                val snippets = Regex("<a class=\"result__snippet\"[^>]*>(.*?)</a>", RegexOption.DOT_MATCHES_ALL)
-                    .findAll(html)
-                    .map { it.groupValues[1].replace(Regex("<[^>]+>"), " ").replace(Regex("\s+"), " ").trim() }
+                val snippetRegex = Regex("""<a class="result__snippet"[^>]*>(.*?)</a>""", RegexOption.DOT_MATCHES_ALL)
+                val snippets = snippetRegex.findAll(html)
+                    .map { it.groupValues[1].replace(Regex("<[^>]+>"), " ").replace(Regex("\\s+"), " ").trim() }
                     .filter { it.isNotBlank() }
                     .take(3)
                     .toList()
@@ -285,7 +307,7 @@ class ActionExecutor(private val context: Context) {
                     "কোনো লাইভ তথ্য খুঁজে পাওয়া যায়নি"
                 }
             }
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             "ইন্টারনেট সার্চ করতে সমস্যা হয়েছে"
         }
     }

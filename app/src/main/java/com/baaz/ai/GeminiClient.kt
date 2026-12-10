@@ -53,7 +53,10 @@ class GeminiClient(private val context: Context, private val executor: ActionExe
                     add(JsonObject().apply { add("function_declarations", toolsJson) })
                 })
             }
-            val url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$apiKey"
+            val url = if (apiKey.startsWith("AQ."))
+            "https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-2.5-flash:generateContent?key=$apiKey"
+        else
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$apiKey"
             val request = Request.Builder().url(url)
                 .post(body.toString().toRequestBody("application/json".toMediaType())).build()
             try {
@@ -65,6 +68,10 @@ class GeminiClient(private val context: Context, private val executor: ActionExe
         }
 
     private suspend fun handleResponse(root: JsonObject): String {
+        if (root.has("error")) {
+            val errMsg = root.getAsJsonObject("error")?.get("message")?.asString ?: "API Error"
+            return "API Error: $errMsg"
+        }
         val candidates = root.getAsJsonArray("candidates") ?: return "No answer."
         if (candidates.size() == 0) return "No answer."
         val parts = candidates[0].asJsonObject.getAsJsonObject("content")

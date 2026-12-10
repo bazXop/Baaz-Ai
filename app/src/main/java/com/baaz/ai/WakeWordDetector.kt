@@ -2,8 +2,9 @@ package com.baaz.ai
 
 object WakeWordDetector {
     private val variants = listOf(
-        "aniya", "ania", "aaniya", "anyaa", "aniyah", "anaya",
-        "अनया", "आनिया", "अनिया", "আনিয়া", "আনিয়া", "আনায়া"
+        "aniya", "ania", "aaniya", "anyaa", "aniyah", "anaya", "haniya", "niya",
+        "अनया", "आनिया", "अनिया", "अन्य", "हानियां", "हानिया", "निया",
+        "আনিয়া", "আনিয়া", "আনায়া", "অন্য", "হানিয়া", "নিয়া"
     )
 
     fun containsWakeWord(heard: String): Boolean {

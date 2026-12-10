@@ -55,7 +55,7 @@ class ActionExecutor(private val context: Context) {
         known[q]?.let { return it }
         val pm = context.packageManager
         return pm.getInstalledPackages(0).firstOrNull { info ->
-            val label = info.applicationInfo.loadLabel(pm).toString().lowercase()
+            val label = info.applicationInfo!!.loadLabel(pm).toString().lowercase()
             label.contains(q) || info.packageName.lowercase().contains(q)
         }?.packageName
     }

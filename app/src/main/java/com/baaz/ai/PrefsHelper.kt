@@ -7,11 +7,10 @@ object PrefsHelper {
     private const val KEY_API = "gemini_api_key"
     private const val KEY_ELEVEN = "elevenlabs_api_key"
     private const val KEY_VOICE_ID = "elevenlabs_voice_id"
+    private const val KEY_VOICE_GENDER = "voice_gender"
 
-    // Apni free Groq / Gemini / Ollama keys ko 2 hisson me tod kar yahan add kar sakte hain:
     private val BUILTIN_KEY_PAIRS = listOf(
-        Pair("", ""),
-        Pair("", ""),
+        Pair("gsk_oi2L2HOzjLrrps9lRvGNW", "Gdyb3FYOWHlE1DlZ5eoZHntKYtYTTVL"),
         Pair("", "")
     )
 
@@ -23,7 +22,7 @@ object PrefsHelper {
 
         BUILTIN_KEY_PAIRS.forEach { (p1, p2) ->
             val joined = (p1 + p2).trim()
-            if (joined.isNotBlank() && !joined.contains("APNI_KEY")) {
+            if (joined.isNotBlank() && !joined.contains("YAHAN_")) {
                 list.add(joined)
             }
         }
@@ -50,8 +49,6 @@ object PrefsHelper {
     fun saveVoiceId(ctx: Context, id: String) {
         ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putString(KEY_VOICE_ID, id.trim()).apply()
     }
-
-    private const val KEY_VOICE_GENDER = "voice_gender"
 
     fun getVoiceGender(ctx: Context): String =
         ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getString(KEY_VOICE_GENDER, "female") ?: "female"

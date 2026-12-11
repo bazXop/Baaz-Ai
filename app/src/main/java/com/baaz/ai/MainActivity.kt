@@ -293,4 +293,23 @@ fun BaazTheme(content: @Composable () -> Unit) {
         onSurface = Color(0xFFE3E7F0)
     )
     MaterialTheme(colorScheme = dark, content = content)
+
+    private fun showChoiceVoiceDialog() {
+        val profiles = PrefsHelper.VOICE_PROFILES
+        val labels = profiles.map { it.second }.toTypedArray()
+        val currentId = PrefsHelper.getSelectedVoice(this)
+        val checkedIdx = profiles.indexOfFirst { it.first == currentId }.coerceAtLeast(0)
+
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("Choice Voice (2 Female & 3 Male)")
+            .setSingleChoiceItems(labels, checkedIdx) { dialog, which ->
+                val chosen = profiles[which]
+                PrefsHelper.saveSelectedVoice(this, chosen.first)
+                tts.speak("Aamir Ji, ab aapki voice ${chosen.second.substringBefore(" (")} set ho gayi hai.", "en")
+                dialog.dismiss()
+            }
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
 }

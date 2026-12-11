@@ -29,7 +29,7 @@ class TtsManager(private val context: Context) {
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(18, TimeUnit.SECONDS)
         .build()
 
     init {
@@ -51,12 +51,15 @@ class TtsManager(private val context: Context) {
             .trim()
         if (clean.isBlank()) return
 
+        val isMale = PrefsHelper.getVoiceGender(context) == "male"
+
         scope.launch {
             if (speakElevenLabs(clean)) return@launch
-            if (speakEdgeNeural(clean, lang)) return@launch
-            if (speakGoogleNeuralMp3(clean, lang)) return@launch
+            if (speakEdgeNeural(clean, lang, isMale)) return@launch
+            if (speakPollinationsNeural(clean, isMale)) return@launch
+            if (speakGoogleNeuralMp3(clean, lang, isMale)) return@launch
             withContext(Dispatchers.Main) {
-                speakFallback(clean, lang)
+                speakFallback(clean, lang, isMale)
             }
         }
     }
@@ -87,7 +90,28 @@ class TtsManager(private val context: Context) {
             client.newCall(req).execute().use { resp ->
                 val bytes = resp.body?.bytes()
                 if (resp.isSuccessful && bytes != null && bytes.size > 1000) {
-                    playMp3(bytes, speed = 1.08f)
+                    playMp3(bytes, speed = 1.08f, pitch = 1.0f)
+                    true
+                } else false
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun speakPollinationsNeural(text: String, isMale: Boolean): Boolean {
+        return try {
+            val voice = if (isMale) "onyx" else "nova"
+            val prompt = URLEncoder.encode("Speak this naturally and expressively without adding extra words: $text", "UTF-8")
+            val url = "https://text.pollinations.ai/$prompt?model=openai-audio&voice=$voice"
+            val req = Request.Builder()
+                .url(url)
+                .addHeader("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36")
+                .build()
+            client.newCall(req).execute().use { resp ->
+                val bytes = resp.body?.bytes()
+                if (resp.isSuccessful && bytes != null && bytes.size > 1500) {
+                    playMp3(bytes, speed = 1.14f, pitch = 1.0f)
                     true
                 } else false
             }
@@ -107,10 +131,15 @@ class TtsManager(private val context: Context) {
         return digest.joinToString("") { "%02X".format(it) }
     }
 
-    private suspend fun speakEdgeNeural(text: String, lang: String): Boolean =
+    private suspend fun speakEdgeNeural(text: String, lang: String, isMale: Boolean): Boolean =
         withTimeoutOrNull(6000L) {
             suspendCancellableCoroutine { cont ->
-                val voice = if (lang == "hi") "hi-IN-SwaraNeural" else "bn-IN-TanishaaNeural"
+                val voice = when {
+                    isMale && lang == "hi" -> "hi-IN-MadhurNeural"
+                    isMale -> "bn-IN-BashkarNeural"
+                    lang == "hi" -> "hi-IN-SwaraNeural"
+                    else -> "bn-IN-TanishaaNeural"
+                }
                 val xmlLang = if (lang == "hi") "hi-IN" else "bn-IN"
                 val reqId = UUID.randomUUID().toString().replace("-", "")
                 val secMsGec = generateSecMsGec()
@@ -151,8 +180,9 @@ class TtsManager(private val context: Context) {
                         webSocket.send(configMsg)
 
                         val escaped = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+                        val pitchTag = if (isMale) "-2Hz" else "+3Hz"
                         val ssml = "<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='$xmlLang'>" +
-                            "<voice name='$voice'><prosody pitch='+3Hz' rate='+22%'>$escaped</prosody></voice></speak>"
+                            "<voice name='$voice'><prosody pitch='$pitchTag' rate='+22%'>$escaped</prosody></voice></speak>"
                         val ssmlMsg = "X-RequestId:$reqId\r\nContent-Type:application/ssml+xml\r\nX-Timestamp:$timestamp\r\nPath:ssml\r\n\r\n$ssml"
                         webSocket.send(ssmlMsg)
                     }
@@ -173,7 +203,7 @@ class TtsManager(private val context: Context) {
                             webSocket.close(1000, "done")
                             val mp3Bytes = audioBuffer.toByteArray()
                             if (mp3Bytes.isNotEmpty()) {
-                                playMp3(mp3Bytes, speed = 1.15f)
+                                playMp3(mp3Bytes, speed = 1.15f, pitch = if (isMale) 0.96f else 1.03f)
                                 completeOnce(true)
                             } else {
                                 completeOnce(false)
@@ -190,7 +220,7 @@ class TtsManager(private val context: Context) {
             }
         } ?: false
 
-    private fun speakGoogleNeuralMp3(text: String, lang: String): Boolean {
+    private fun speakGoogleNeuralMp3(text: String, lang: String, isMale: Boolean): Boolean {
         return try {
             val tl = if (lang == "hi") "hi" else "bn"
             val q = URLEncoder.encode(text.take(180), "UTF-8")
@@ -202,7 +232,7 @@ class TtsManager(private val context: Context) {
             client.newCall(req).execute().use { resp ->
                 val bytes = resp.body?.bytes()
                 if (resp.isSuccessful && bytes != null && bytes.size > 400) {
-                    playMp3(bytes, speed = 1.24f)
+                    playMp3(bytes, speed = 1.24f, pitch = if (isMale) 0.85f else 1.05f)
                     true
                 } else false
             }
@@ -211,7 +241,7 @@ class TtsManager(private val context: Context) {
         }
     }
 
-    private fun playMp3(bytes: ByteArray, speed: Float = 1.18f) {
+    private fun playMp3(bytes: ByteArray, speed: Float = 1.18f, pitch: Float = 1.0f) {
         try {
             val tempFile = File(context.cacheDir, "aniya_voice_${System.currentTimeMillis()}.mp3")
             tempFile.writeBytes(bytes)
@@ -227,7 +257,7 @@ class TtsManager(private val context: Context) {
                 setOnCompletionListener { tempFile.delete() }
                 prepare()
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                    playbackParams = PlaybackParams().setSpeed(speed).setPitch(1.04f)
+                    playbackParams = PlaybackParams().setSpeed(speed).setPitch(pitch)
                 }
                 start()
             }
@@ -235,7 +265,7 @@ class TtsManager(private val context: Context) {
         }
     }
 
-    private fun speakFallback(text: String, lang: String) {
+    private fun speakFallback(text: String, lang: String, isMale: Boolean) {
         if (!ready) return
         val locale = when (lang) {
             "bn" -> Locale("bn", "IN")
@@ -250,7 +280,7 @@ class TtsManager(private val context: Context) {
             fallbackTts?.voice = bestVoice
         }
         fallbackTts?.setSpeechRate(1.30f)
-        fallbackTts?.setPitch(1.06f)
+        fallbackTts?.setPitch(if (isMale) 0.84f else 1.08f)
         fallbackTts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "aniya_tts")
     }
 

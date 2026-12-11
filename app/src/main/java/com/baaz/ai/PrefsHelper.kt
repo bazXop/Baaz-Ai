@@ -50,4 +50,13 @@ object PrefsHelper {
     fun saveVoiceId(ctx: Context, id: String) {
         ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putString(KEY_VOICE_ID, id.trim()).apply()
     }
+
+    private const val KEY_VOICE_GENDER = "voice_gender"
+
+    fun getVoiceGender(ctx: Context): String =
+        ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getString(KEY_VOICE_GENDER, "female") ?: "female"
+
+    fun saveVoiceGender(ctx: Context, gender: String) {
+        ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putString(KEY_VOICE_GENDER, gender).apply()
+    }
 }

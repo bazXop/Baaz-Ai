@@ -293,24 +293,24 @@ fun BaazTheme(content: @Composable () -> Unit) {
         onSurface = Color(0xFFE3E7F0)
     )
     MaterialTheme(colorScheme = dark, content = content)
-    }
-
+    
     private fun showChoiceVoiceDialog() {
         val profiles = PrefsHelper.VOICE_PROFILES
         val labels = profiles.map { it.second }.toTypedArray()
-        val currentId = PrefsHelper.getSelectedVoice(this)
+        val currentId = PrefsHelper.getSelectedVoice(this@MainActivity)
         val checkedIdx = profiles.indexOfFirst { it.first == currentId }.coerceAtLeast(0)
 
-        android.app.AlertDialog.Builder(this)
+        android.app.AlertDialog.Builder(this@MainActivity)
             .setTitle("Choice Voice")
             .setSingleChoiceItems(labels, checkedIdx) { dialog, which ->
                 val chosen = profiles[which]
-                PrefsHelper.saveSelectedVoice(this, chosen.first)
+                PrefsHelper.saveSelectedVoice(this@MainActivity, chosen.first)
                 val shortName = chosen.second.substringBefore(" (")
-                TtsManager(this).speak("Aamir Ji, ab aapki voice " + shortName + " set ho gayi hai.", "en")
+                TtsManager(this@MainActivity).speak("Aamir Ji, ab aapki voice " + shortName + " set ho gayi hai.", "en")
                 dialog.dismiss()
             }
             .setNegativeButton("Close", null)
             .show()
     }
+
 }

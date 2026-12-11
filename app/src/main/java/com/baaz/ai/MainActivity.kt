@@ -279,6 +279,8 @@ class MainActivity : ComponentActivity() {
             )
         }
     }
+}
+
 
     private fun showChoiceVoiceDialog() {
         val profiles = PrefsHelper.VOICE_PROFILES
@@ -298,4 +300,17 @@ class MainActivity : ComponentActivity() {
             .setNegativeButton("Close", null)
             .show()
     }
+
+@Composable
+fun BaazTheme(content: @Composable () -> Unit) {
+    val dark = darkColorScheme(
+        primary = Color(0xFF7C4DFF),
+        secondary = Color(0xFF00E5FF),
+        background = Color(0xFF0B0F1A),
+        surface = Color(0xFF121828),
+        surfaceVariant = Color(0xFF1B2236),
+        onBackground = Color(0xFFE3E7F0),
+        onSurface = Color(0xFFE3E7F0)
+    )
+    MaterialTheme(colorScheme = dark, content = content)
 }

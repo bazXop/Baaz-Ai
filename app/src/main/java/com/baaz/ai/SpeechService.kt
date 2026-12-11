@@ -140,6 +140,9 @@ class SpeechService : Service() {
                 }
 
                 override fun onResults(results: Bundle?) {
+        val list = results?.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION)
+        val first = list?.firstOrNull()?.trim().orEmpty()
+        if (first.length < 2) { scheduleRestart(); return }
                     if (handledCurrentUtterance) return
                     val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                         ?.firstOrNull().orEmpty().trim()
@@ -217,7 +220,7 @@ class SpeechService : Service() {
         ).trim()
 
         if (WakeWordDetector.containsWakeWord(raw) && cleaned.length <= 2) {
-            val wakeReply = "হ্যাঁ বলুন আমির ভাই"
+            val wakeReply = "Aamir Jii , Boliye."
             logToUi(ChatMessage.Role.BAAZ, wakeReply)
             speakWithBargeIn(wakeReply, "bn")
             restartListening(500L)

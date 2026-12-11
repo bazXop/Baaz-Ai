@@ -43,6 +43,12 @@ class GeminiClient(
 
     suspend fun ask(prompt: String, history: List<ChatMessage>): String =
         withContext(Dispatchers.IO) {
+            val cleaned = prompt.trim()
+            if (cleaned.length < 2) return@withContext ""
+            val low = cleaned.lowercase()
+            if (low == "baaz" || low == "baz" || low == "aniya" || low == "আনিয়া" || low == "বাজ") {
+                return@withContext "Aamir Jii , Boliye."
+            }
             val quick = tryFastLocalCommand(prompt)
             if (quick != null) return@withContext quick
 
@@ -76,7 +82,7 @@ class GeminiClient(
                 prompt = prompt,
                 history = history,
                 allowTools = false
-            ) ?: "একটু পরে আবার চেষ্টা করুন"
+            ) ?: ""
         }
 
     private fun tryFastLocalCommand(raw: String): String? {

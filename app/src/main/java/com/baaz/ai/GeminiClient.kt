@@ -46,27 +46,37 @@ class GeminiClient(
             val quick = tryFastLocalCommand(prompt)
             if (quick != null) return@withContext quick
 
-            val apiKey = PrefsHelper.getApiKey(context).trim()
-            if (apiKey.isBlank() || apiKey.contains("APNI_KEY")) {
-                return@withContext "সেটিংসে গিয়ে ওলামা বা গ্রক এপিআই কী সেভ করুন"
+            val keys = PrefsHelper.getAllAvailableKeys(context)
+            for (apiKey in keys) {
+                val res = when {
+                    apiKey.startsWith("gsk_") -> askOpenAiCompatible(
+                        url = "https://api.groq.com/openai/v1/chat/completions",
+                        model = "openai/gpt-oss-120b",
+                        apiKey = apiKey,
+                        prompt = prompt,
+                        history = history
+                    )
+                    apiKey.startsWith("AIza") -> askGemini(apiKey, prompt, history)
+                    else -> askOpenAiCompatible(
+                        url = "https://ollama.com/v1/chat/completions",
+                        model = "gpt-oss:120b",
+                        apiKey = apiKey,
+                        prompt = prompt,
+                        history = history
+                    )
+                }
+                if (res != null) return@withContext res
             }
-            when {
-                apiKey.startsWith("gsk_") -> askOpenAiCompatible(
-                    url = "https://api.groq.com/openai/v1/chat/completions",
-                    model = "openai/gpt-oss-120b",
-                    apiKey = apiKey,
-                    prompt = prompt,
-                    history = history
-                )
-                apiKey.startsWith("AIza") -> askGemini(apiKey, prompt, history)
-                else -> askOpenAiCompatible(
-                    url = "https://ollama.com/v1/chat/completions",
-                    model = "gpt-oss:120b",
-                    apiKey = apiKey,
-                    prompt = prompt,
-                    history = history
-                )
-            }
+
+            // Keyless Zero-Setup Public Fallback (Pollinations AI)
+            askOpenAiCompatible(
+                url = "https://text.pollinations.ai/openai",
+                model = "openai",
+                apiKey = "",
+                prompt = prompt,
+                history = history,
+                allowTools = false
+            ) ?: "একটু পরে আবার চেষ্টা করুন"
         }
 
     private fun tryFastLocalCommand(raw: String): String? {
@@ -89,6 +99,19 @@ class GeminiClient(
         if (isYt && isOpen) return executor.openApp("YouTube")
         if (t.contains("gaming mode") || t.contains("গেমিং মোড") || t.contains("game mode")) return executor.activateRoutine("gaming")
         if (t.contains("ঘুমাতে") || t.contains("sone ja") || t.contains("sleep mode") || t.contains("good night")) return executor.activateRoutine("sleep")
+        if (t.contains("flashlight on") || t.contains("torch on") || t.contains("ফ্ল্যাশলাইট অন") || t.contains("টর্চ অন")) {
+            executor.toggleFlashlight(true)
+            return "এই নিন, ফ্ল্যাশলাইট অন করে দিয়েছি"
+        }
+        if (t.contains("flashlight off") || t.contains("torch off") || t.contains("ফ্ল্যাশলাইট অফ") || t.contains("টর্চ অফ") || t.contains("ফ্ল্যাশলাইট বন্ধ")) {
+            executor.toggleFlashlight(false)
+            return "এই নিন, ফ্ল্যাশলাইট অফ করে দিয়েছি"
+        }
+        if (t.contains("battery") || t.contains("ব্যাটারি")) return executor.batteryStatus()
+        if (t.contains("স্ক্রিনে কী") || t.contains("read screen") || t.contains("screen poro")) {
+            val screen = executor.readCurrentScreen()
+            if (!screen.startsWith("SCREEN_CONTENT:")) return screen
+        }
         return null
     }
 
@@ -99,7 +122,7 @@ class GeminiClient(
         prompt: String,
         history: List<ChatMessage>,
         allowTools: Boolean = true
-    ): String {
+    ): String? {
         val messages = JsonArray().apply {
             add(JsonObject().apply {
                 addProperty("role", "system")
@@ -144,22 +167,21 @@ class GeminiClient(
             }
         }
 
-        val request = Request.Builder()
+        val reqBuilder = Request.Builder()
             .url(url)
-            .addHeader("Authorization", "Bearer $apiKey")
             .post(body.toString().toRequestBody("application/json".toMediaType()))
-            .build()
+        if (apiKey.isNotBlank()) {
+            reqBuilder.addHeader("Authorization", "Bearer $apiKey")
+        }
 
         return try {
-            http.newCall(request).execute().use { response ->
-                val raw = response.body?.string() ?: return@use "কোনো উত্তর আসেনি"
+            http.newCall(reqBuilder.build()).execute().use { response ->
+                if (!response.isSuccessful) return@use null
+                val raw = response.body?.string() ?: return@use null
                 val root = gson.fromJson(raw, JsonObject::class.java)
-                if (root.has("error")) {
-                    val err = root.getAsJsonObject("error")?.get("message")?.asString ?: "API Error"
-                    return@use "API Error: $err"
-                }
+                if (root.has("error")) return@use null
                 val msg = root.getAsJsonArray("choices")?.get(0)?.asJsonObject?.getAsJsonObject("message")
-                    ?: return@use "কোনো উত্তর আসেনি"
+                    ?: return@use null
                 val toolCalls = msg.getAsJsonArray("tool_calls")
                 if (toolCalls != null && toolCalls.size() > 0) {
                     val fn = toolCalls[0].asJsonObject.getAsJsonObject("function")
@@ -175,7 +197,7 @@ class GeminiClient(
                             prompt = "User asked: '$prompt'. Based on this current screen text: [$toolResult], give a short 1-2 sentence natural Bangla spoken summary or answer without any URLs.",
                             history = emptyList(),
                             allowTools = false
-                        )
+                        ) ?: toolResult.removePrefix("SCREEN_CONTENT:").take(200)
                     }
                     if (name == "web_search") {
                         return@use askOpenAiCompatible(
@@ -185,18 +207,18 @@ class GeminiClient(
                             prompt = "User asked: '$prompt'. Based on these live results: [$toolResult], give a short 1-sentence natural Bangla spoken answer without any URLs.",
                             history = emptyList(),
                             allowTools = false
-                        )
+                        ) ?: toolResult
                     }
                     return@use toolResult
                 }
-                msg.get("content")?.takeIf { !it.isJsonNull }?.asString ?: "হয়ে গেছে"
+                msg.get("content")?.takeIf { !it.isJsonNull }?.asString
             }
         } catch (_: Exception) {
-            "নেটওয়ার্ক সমস্যা হচ্ছে"
+            null
         }
     }
 
-    private suspend fun askGemini(apiKey: String, prompt: String, history: List<ChatMessage>): String {
+    private suspend fun askGemini(apiKey: String, prompt: String, history: List<ChatMessage>): String? {
         val contents = JsonArray()
         history.takeLast(4).forEach { msg ->
             if (msg.role == ChatMessage.Role.USER || msg.role == ChatMessage.Role.BAAZ) {
@@ -225,23 +247,21 @@ class GeminiClient(
             .post(body.toString().toRequestBody("application/json".toMediaType())).build()
         return try {
             http.newCall(request).execute().use { response ->
-                val raw = response.body?.string() ?: return@use "কোনো উত্তর আসেনি"
+                if (!response.isSuccessful) return@use null
+                val raw = response.body?.string() ?: return@use null
                 handleGeminiResponse(gson.fromJson(raw, JsonObject::class.java))
             }
         } catch (_: Exception) {
-            "নেটওয়ার্ক সমস্যা হচ্ছে"
+            null
         }
     }
 
-    private suspend fun handleGeminiResponse(root: JsonObject): String {
-        if (root.has("error")) {
-            val errMsg = root.getAsJsonObject("error")?.get("message")?.asString ?: "API Error"
-            return "API Error: $errMsg"
-        }
-        val candidates = root.getAsJsonArray("candidates") ?: return "কোনো উত্তর আসেনি"
-        if (candidates.size() == 0) return "কোনো উত্তর আসেনি"
+    private suspend fun handleGeminiResponse(root: JsonObject): String? {
+        if (root.has("error")) return null
+        val candidates = root.getAsJsonArray("candidates") ?: return null
+        if (candidates.size() == 0) return null
         val parts = candidates[0].asJsonObject.getAsJsonObject("content")
-            ?.getAsJsonArray("parts") ?: return "কোনো উত্তর আসেনি"
+            ?.getAsJsonArray("parts") ?: return null
         for (part in parts) {
             val obj = part.asJsonObject
             if (obj.has("functionCall")) {
@@ -250,7 +270,7 @@ class GeminiClient(
             }
             if (obj.has("text")) return obj.get("text").asString
         }
-        return "হয়ে গেছে"
+        return null
     }
 
     private suspend fun executeTool(name: String, args: JsonObject): String = when (name) {

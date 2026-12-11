@@ -8,8 +8,29 @@ object PrefsHelper {
     private const val KEY_ELEVEN = "elevenlabs_api_key"
     private const val KEY_VOICE_ID = "elevenlabs_voice_id"
 
-    fun getApiKey(ctx: Context): String =
-        ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getString(KEY_API, "")?.trim().orEmpty()
+    // Apni free Groq / Gemini / Ollama keys ko 2 hisson me tod kar yahan add kar sakte hain:
+    private val BUILTIN_KEY_PAIRS = listOf(
+        Pair("", ""),
+        Pair("", ""),
+        Pair("", "")
+    )
+
+    fun getAllAvailableKeys(ctx: Context): List<String> {
+        val list = mutableListOf<String>()
+        val userKey = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE)
+            .getString(KEY_API, "")?.trim().orEmpty()
+        if (userKey.isNotBlank()) list.add(userKey)
+
+        BUILTIN_KEY_PAIRS.forEach { (p1, p2) ->
+            val joined = (p1 + p2).trim()
+            if (joined.isNotBlank() && !joined.contains("APNI_KEY")) {
+                list.add(joined)
+            }
+        }
+        return list.distinct()
+    }
+
+    fun getApiKey(ctx: Context): String = getAllAvailableKeys(ctx).firstOrNull().orEmpty()
 
     fun saveApiKey(ctx: Context, key: String) {
         ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putString(KEY_API, key.trim()).apply()

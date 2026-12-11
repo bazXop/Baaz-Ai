@@ -142,7 +142,7 @@ class SpeechService : Service() {
                 override fun onResults(results: Bundle?) {
         val list = results?.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION)
         val first = list?.firstOrNull()?.trim().orEmpty()
-        if (first.length < 2) { scheduleRestart(); return }
+        if (first.length < 2) { restartListening(); return }
                     if (handledCurrentUtterance) return
                     val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                         ?.firstOrNull().orEmpty().trim()

@@ -293,6 +293,7 @@ fun BaazTheme(content: @Composable () -> Unit) {
         onSurface = Color(0xFFE3E7F0)
     )
     MaterialTheme(colorScheme = dark, content = content)
+    }
 
     private fun showChoiceVoiceDialog() {
         val profiles = PrefsHelper.VOICE_PROFILES
@@ -312,5 +313,4 @@ fun BaazTheme(content: @Composable () -> Unit) {
             .setNegativeButton("Close", null)
             .show()
     }
-
 }

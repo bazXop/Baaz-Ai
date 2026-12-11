@@ -282,24 +282,24 @@ class MainActivity : ComponentActivity() {
 }
 
 
-    private fun showChoiceVoiceDialog() {
-        val profiles = PrefsHelper.VOICE_PROFILES
-        val labels = profiles.map { it.second }.toTypedArray()
-        val currentId = PrefsHelper.getSelectedVoice(this)
-        val checkedIdx = profiles.indexOfFirst { it.first == currentId }.coerceAtLeast(0)
+    fun showChoiceVoiceDialog(context: android.content.Context) {
+    val profiles = PrefsHelper.VOICE_PROFILES
+    val labels = profiles.map { it.second }.toTypedArray()
+    val currentId = PrefsHelper.getSelectedVoice(context)
+    val checkedIdx = profiles.indexOfFirst { it.first == currentId }.coerceAtLeast(0)
 
-        android.app.AlertDialog.Builder(this)
-            .setTitle("Choice Voice")
-            .setSingleChoiceItems(labels, checkedIdx) { dialog, which ->
-                val chosen = profiles[which]
-                PrefsHelper.saveSelectedVoice(this, chosen.first)
-                val shortName = chosen.second.substringBefore(" (")
-                TtsManager(this).speak("Aamir Ji, ab aapki voice " + shortName + " set ho gayi hai.", "en")
-                dialog.dismiss()
-            }
-            .setNegativeButton("Close", null)
-            .show()
-    }
+    android.app.AlertDialog.Builder(context)
+        .setTitle("Choice Voice")
+        .setSingleChoiceItems(labels, checkedIdx) { dialog, which ->
+            val chosen = profiles[which]
+            PrefsHelper.saveSelectedVoice(context, chosen.first)
+            val shortName = chosen.second.substringBefore(" (")
+            TtsManager(context).speak("Aamir Ji, ab aapki voice " + shortName + " set ho gayi hai.", "en")
+            dialog.dismiss()
+        }
+        .setNegativeButton("Close", null)
+        .show()
+}
 
 @Composable
 fun BaazTheme(content: @Composable () -> Unit) {

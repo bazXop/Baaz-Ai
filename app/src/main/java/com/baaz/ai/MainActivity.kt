@@ -301,14 +301,16 @@ fun BaazTheme(content: @Composable () -> Unit) {
         val checkedIdx = profiles.indexOfFirst { it.first == currentId }.coerceAtLeast(0)
 
         android.app.AlertDialog.Builder(this)
-            .setTitle("Choice Voice (2 Female & 3 Male)")
+            .setTitle("Choice Voice")
             .setSingleChoiceItems(labels, checkedIdx) { dialog, which ->
                 val chosen = profiles[which]
                 PrefsHelper.saveSelectedVoice(this, chosen.first)
-                TtsManager(this).speak("Aamir Ji, ab aapki voice \${chosen.second.substringBefore(" (")} set ho gayi hai.", "en")
+                val shortName = chosen.second.substringBefore(" (")
+                TtsManager(this).speak("Aamir Ji, ab aapki voice " + shortName + " set ho gayi hai.", "en")
                 dialog.dismiss()
             }
             .setNegativeButton("Close", null)
             .show()
     }
+
 }

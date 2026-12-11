@@ -279,38 +279,23 @@ class MainActivity : ComponentActivity() {
             )
         }
     }
-}
 
-@Composable
-fun BaazTheme(content: @Composable () -> Unit) {
-    val dark = darkColorScheme(
-        primary = Color(0xFF7C4DFF),
-        secondary = Color(0xFF00E5FF),
-        background = Color(0xFF0B0F1A),
-        surface = Color(0xFF121828),
-        surfaceVariant = Color(0xFF1B2236),
-        onBackground = Color(0xFFE3E7F0),
-        onSurface = Color(0xFFE3E7F0)
-    )
-    MaterialTheme(colorScheme = dark, content = content)
-    
     private fun showChoiceVoiceDialog() {
         val profiles = PrefsHelper.VOICE_PROFILES
         val labels = profiles.map { it.second }.toTypedArray()
-        val currentId = PrefsHelper.getSelectedVoice(this@MainActivity)
+        val currentId = PrefsHelper.getSelectedVoice(this)
         val checkedIdx = profiles.indexOfFirst { it.first == currentId }.coerceAtLeast(0)
 
-        android.app.AlertDialog.Builder(this@MainActivity)
+        android.app.AlertDialog.Builder(this)
             .setTitle("Choice Voice")
             .setSingleChoiceItems(labels, checkedIdx) { dialog, which ->
                 val chosen = profiles[which]
-                PrefsHelper.saveSelectedVoice(this@MainActivity, chosen.first)
+                PrefsHelper.saveSelectedVoice(this, chosen.first)
                 val shortName = chosen.second.substringBefore(" (")
-                TtsManager(this@MainActivity).speak("Aamir Ji, ab aapki voice " + shortName + " set ho gayi hai.", "en")
+                TtsManager(this).speak("Aamir Ji, ab aapki voice " + shortName + " set ho gayi hai.", "en")
                 dialog.dismiss()
             }
             .setNegativeButton("Close", null)
             .show()
     }
-
 }

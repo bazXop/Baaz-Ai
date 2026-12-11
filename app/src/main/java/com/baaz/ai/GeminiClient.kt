@@ -107,11 +107,11 @@ class GeminiClient(
         if (t.contains("ঘুমাতে") || t.contains("sone ja") || t.contains("sleep mode") || t.contains("good night")) return executor.activateRoutine("sleep")
         if (t.contains("flashlight on") || t.contains("torch on") || t.contains("ফ্ল্যাশলাইট অন") || t.contains("টর্চ অন")) {
             executor.toggleFlashlight(true)
-            return "এই নিন, ফ্ল্যাশলাইট অন করে দিয়েছি"
+            return "Flashlight on kar di hai, Aamir Ji."
         }
         if (t.contains("flashlight off") || t.contains("torch off") || t.contains("ফ্ল্যাশলাইট অফ") || t.contains("টর্চ অফ") || t.contains("ফ্ল্যাশলাইট বন্ধ")) {
             executor.toggleFlashlight(false)
-            return "এই নিন, ফ্ল্যাশলাইট অফ করে দিয়েছি"
+            return "Flashlight off kar di hai, Aamir Ji."
         }
         if (t.contains("battery") || t.contains("ব্যাটারি")) return executor.batteryStatus()
         if (t.contains("স্ক্রিনে কী") || t.contains("read screen") || t.contains("screen poro")) {
@@ -132,7 +132,7 @@ class GeminiClient(
         val messages = JsonArray().apply {
             add(JsonObject().apply {
                 addProperty("role", "system")
-                addProperty("content", "You are Aniya, a sweet personal AI assistant for Aamir Bhai (in Guwahati, Assam). STRICT RULES: 1) NEVER output URLs, links, markdown, or code blocks. 2) Use tools whenever asked to open/close apps, search YouTube, search live internet/weather, read screen, reply to chat, run routines, or control phone. 3) Keep spoken replies very short (1-2 sentences) in natural Bangla script (বাংলা).")
+                addProperty("content", "You are Aniya, a sweet personal AI assistant for Aamir Bhai (in Guwahati, Assam). STRICT RULES: 1) NEVER output URLs, links, markdown, or code blocks. 2) Use tools whenever asked to open/close apps, search YouTube, search live internet/weather, read screen, reply to chat, run routines, or control phone. 3) Keep spoken replies very short (1-2 sentences) in natural Hinglish (Hindi/Bangla mixed in English letters, no Devanagari/Bengali script) so the neural human voice reads smoothly. Always address the user as Aamir Ji.")
             })
             history.takeLast(4).forEach { msg ->
                 if (msg.role == ChatMessage.Role.USER || msg.role == ChatMessage.Role.BAAZ) {
@@ -200,7 +200,7 @@ class GeminiClient(
                             url = url,
                             model = model,
                             apiKey = apiKey,
-                            prompt = "User asked: '$prompt'. Based on this current screen text: [$toolResult], give a short 1-2 sentence natural Bangla spoken summary or answer without any URLs.",
+                            prompt = "User asked: '$prompt'. Based on this current screen text: [$toolResult], give a short 1-2 sentence natural Hinglish spoken summary (English letters only) for Aamir Ji without any URLs.",
                             history = emptyList(),
                             allowTools = false
                         ) ?: toolResult.removePrefix("SCREEN_CONTENT:").take(200)
@@ -210,7 +210,7 @@ class GeminiClient(
                             url = url,
                             model = model,
                             apiKey = apiKey,
-                            prompt = "User asked: '$prompt'. Based on these live results: [$toolResult], give a short 1-sentence natural Bangla spoken answer without any URLs.",
+                            prompt = "User asked: '$prompt'. Based on these live results: [$toolResult], give a short 1-sentence natural Hinglish spoken answer (English letters only) for Aamir Ji without any URLs.",
                             history = emptyList(),
                             allowTools = false
                         ) ?: toolResult
@@ -289,11 +289,11 @@ class GeminiClient(
         "read_screen" -> executor.readCurrentScreen()
         "reply_screen" -> executor.replyCurrentChat(args.get("message").asString)
         "run_root_command" -> executor.runRootShell(args.get("command").asString)
-        "set_volume" -> { executor.setVolume(args.get("level").asInt); "এই নিন, ভলিউম সেট হয়ে গেছে" }
-        "toggle_flashlight" -> if (executor.toggleFlashlight(args.get("on").asBoolean)) "এই নিন, ফ্ল্যাশলাইট আপডেট হয়ে গেছে" else "ফ্ল্যাশলাইট অন করতে পারিনি"
-        "make_call" -> { executor.makeCall(args.get("number").asString); "এই নিন, কল লাগাচ্ছি" }
+        "set_volume" -> { executor.setVolume(args.get("level").asInt); "Volume set ho gaya hai, Aamir Ji." }
+        "toggle_flashlight" -> if (executor.toggleFlashlight(args.get("on").asBoolean)) "এই নিন, ফ্ল্যাশলাইট আপডেট Ho gaya, Aamir Ji." else "Flashlight on nahi ho payi, Aamir Ji."
+        "make_call" -> { executor.makeCall(args.get("number").asString); "Call laga rahi hoon, Aamir Ji." }
         "read_battery" -> executor.batteryStatus()
         "run_routine" -> executor.activateRoutine(args.get("mode").asString)
-        else -> "হয়ে গেছে"
+        else -> "Ho gaya, Aamir Ji."
     }
 }

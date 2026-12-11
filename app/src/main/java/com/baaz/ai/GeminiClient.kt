@@ -76,9 +76,16 @@ class GeminiClient(
                 if (!res.isNullOrBlank()) return@withContext res
             }
 
-            // Keyless Free Public Fallback (Pollinations GET)
-            askPollinationsGet(cleaned)
-                ?: "Aamir Ji, network ya API key check kijiye, abhi server se jawab nahi mil raha."
+            // Keyless Free Public Fallbacks (POST + GET)
+            askOpenAiCompatible(
+                url = "https://text.pollinations.ai/openai",
+                model = "openai",
+                apiKey = "",
+                prompt = cleaned,
+                history = history,
+                allowTools = false
+            ) ?: askPollinationsGet(cleaned)
+                ?: "Aamir Ji, abhi internet slow hai ya server busy hai, ek baar phir boliye."
         }
 
     private fun askPollinationsGet(prompt: String): String? {

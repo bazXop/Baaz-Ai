@@ -10,7 +10,7 @@ object PrefsHelper {
     private const val KEY_VOICE_GENDER = "voice_gender"
 
     private val BUILTIN_KEY_PAIRS = listOf(
-        Pair("gsk_oi2L2HOzjLrrps9lRvGNW", "Gdyb3FYOWHlE1DlZ5eoZHntKYtYTTVL"),
+        Pair("gsk_6QtaSwIEYjqSr6uyw8CZWGdyb3", "FY1IYcvZa9VenL4naKag8oGZeT"),
         Pair("", "")
     )
 
